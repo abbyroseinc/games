@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f1220">
+<title>Street Kings GPS prototype</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1220;--ink:#f4f6fb;--me:#ff8a1f;--gold:#ffd34d;--r1:#e5484d;--r2:#3b82f6}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0;background:#1a1d2b}
+.leaflet-control-attribution{font-size:9px}
+#hud{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 8px) 10px 0;display:flex;gap:6px;flex-wrap:wrap;z-index:1000;pointer-events:none}
+.chip{background:rgba(15,18,32,.86);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:6px 11px;font-weight:800;font-size:13px;white-space:nowrap;backdrop-filter:blur(6px)}
+#tok{color:var(--gold)}#hex{color:var(--me)}
+#mode{margin-left:auto}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:10px 10px calc(env(safe-area-inset-bottom) + 10px);display:flex;gap:8px;z-index:1000;justify-content:center;flex-wrap:wrap}
+#bar button{font:800 14px Inter,sans-serif;border:0;border-radius:14px;min-height:48px;padding:0 14px;background:rgba(15,18,32,.9);color:var(--ink);border:1px solid rgba(255,255,255,.16)}
+#bar button.on{background:var(--me);color:#1a1206;border-color:var(--me)}
+#go{background:var(--me)!important;color:#1a1206!important;min-width:110px}
+#go.stop{background:var(--r1)!important;color:#fff!important}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 60px);transform:translateX(-50%);font:20px 'Russo One',sans-serif;color:var(--gold);text-shadow:0 2px 8px #000;opacity:0;transition:opacity .25s;z-index:1001;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1}
+#sim{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 72px);z-index:1000;display:none;gap:6px;justify-content:center;flex-wrap:wrap}
+#sim.on{display:flex}
+#sim span{background:rgba(15,18,32,.9);border-radius:10px;padding:8px 10px;font-size:12px;font-weight:700}
+#sim button{font:800 12px Inter;border:0;border-radius:10px;min-height:36px;padding:0 10px;background:#2a2f45;color:#fff}
+#sim button.on{background:var(--gold);color:#1a1206}
+#stats{position:fixed;left:10px;top:calc(env(safe-area-inset-top) + 50px);z-index:1000;background:rgba(15,18,32,.86);border-radius:12px;padding:8px 11px;font-size:12px;font-weight:700;line-height:1.6;display:none}
+#stats.on{display:block}
+#stats b{color:var(--gold)}
+.me-ico{width:26px;height:26px;border-radius:50%;background:var(--me);border:3px solid #fff;box-shadow:0 0 0 6px rgba(255,138,31,.3),0 2px 8px rgba(0,0,0,.5)}
+.tok-ico{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff6c2,#ffd34d 45%,#c98a00);border:2px solid #fff;box-shadow:0 0 12px #ffd34d;display:flex;align-items:center;justify-content:center;font:900 13px Inter;color:#6b4300;animation:bob 1.6s ease-in-out infinite}
+.tok-ico.rare{background:radial-gradient(circle at 35% 30%,#fff,#7ee0ff 45%,#1b6fd1);box-shadow:0 0 16px #7ee0ff;color:#06305f}
+@keyframes bob{50%{transform:translateY(-4px)}}
+#start{position:fixed;inset:0;z-index:2000;background:radial-gradient(circle at 50% 25%,#2a1a08,#0f1220 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+#start h1{font:clamp(38px,10vw,60px)/1 'Russo One',sans-serif;color:var(--me);margin:0}
+#start ul{list-style:none;padding:0;margin:0;display:grid;gap:7px;max-width:420px;text-align:left}
+#start li{background:rgba(255,255,255,.06);border-radius:12px;padding:9px 13px}
+#start li b{color:var(--gold)}
+#start button{font:800 17px Inter;border:0;border-radius:14px;min-height:52px;padding:0 26px;background:var(--me);color:#1a1206}
+#start small{opacity:.6;max-width:420px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="hud"><span class="chip" id="tok">0 tokens</span><span class="chip" id="hex">0 zones</span><span class="chip" id="mode">Idle</span></div>
+<div id="stats"><div>Session: <b id="sDist">0.00 mi</b></div><div>Steps (est): <b id="sSteps">0</b></div><div>Time: <b id="sTime">0:00</b></div></div>
+<div id="toast"></div>
+<div id="sim"><span>Test mode: tap the map to move there at</span><button data-s="1.4" class="on">Walk</button><button data-s="3">Run</button><button data-s="6">Cycle</button><button data-s="15">Drive</button></div>
+<div id="bar">
+  <button id="layer">Satellite</button>
+  <button id="center">Me</button>
+  <button id="go">Start</button>
+  <button id="simBtn">Test mode</button>
+</div>
+<div id="start">
+  <h1>Street Kings</h1>
+  <ul>
+    <li><b>Move</b> on foot, by bike or by car. Every zone you pass through becomes yours</li>
+    <li><b>Grab tokens</b> on the map by getting within 30 m. Blue ones are rare</li>
+    <li><b>Walking and running earn 3×</b>, cycling 2×, driving 1×</li>
+    <li>Red and blue zones belong to rivals. Take them over</li>
+  </ul>
+  <button id="enter">Let's go</button>
+  <small>Prototype. Rival zones are made-up samples. Your progress stays on this phone only. No account, no tracking sent anywhere.</small>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i);
+/* ---------- state ---------- */
+const KEY='street-kings-gps';
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||typeof S!=='object')S={tokens:0,own:{},totalM:0};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+/* ---------- map + layers ---------- */
+const map=L.map('map',{zoomControl:false,attributionControl:true}).setView([40.33,-74.6],16);
+const street=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery © Esri'});
+const satLabels=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19});
+street.addTo(map);let isSat=false;
+$('layer').onclick=()=>{isSat=!isSat;if(isSat){map.removeLayer(street);sat.addTo(map);satLabels.addTo(map)}else{map.removeLayer(sat);map.removeLayer(satLabels);street.addTo(map)}$('layer').textContent=isSat?'Map':'Satellite';hexLayer.bringToFront()};
+
+/* ---------- hex grid (global, Web Mercator) ---------- */
+const R=50,SQ3=Math.sqrt(3);
+const proj=ll=>L.CRS.EPSG3857.project(ll),unproj=p=>L.CRS.EPSG3857.unproject(p);
+function hexOf(ll){const p=proj(ll),q=(SQ3/3*p.x-p.y/3)/R,r=(2/3*p.y)/R;let x=q,z=r,y=-x-z,rx=Math.round(x),ry=Math.round(y),rz=Math.round(z);
+  const dx=Math.abs(rx-x),dy=Math.abs(ry-y),dz=Math.abs(rz-z);if(dx>dy&&dx>dz)rx=-ry-rz;else if(dy>dz)ry=-rx-rz;else rz=-rx-ry;return rx+','+rz}
+function hexPoly(id){const[q,r]=id.split(',').map(Number),cx=R*SQ3*(q+r/2),cy=R*1.5*r,pts=[];
+  for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-30);pts.push(unproj(L.point(cx+R*Math.cos(a),cy+R*Math.sin(a))))}return pts}
+const COL={me:'#ff8a1f',r1:'#e5484d',r2:'#3b82f6'};
+const hexLayer=L.layerGroup().addTo(map),hexShapes={};
+function drawHex(id,who){
+  if(hexShapes[id])hexLayer.removeLayer(hexShapes[id]);
+  hexShapes[id]=L.polygon(hexPoly(id),{color:COL[who],weight:1.5,fillColor:COL[who],fillOpacity:who==='me'?.38:.28,interactive:false}).addTo(hexLayer);
+}
+function countMine(){return Object.values(S.own).filter(v=>v==='me').length}
+
+/* ---------- rivals (sample, seeded near first location) ---------- */
+function seedRivals(ll){
+  if(S.seeded)return;S.seeded=1;
+  const h=hexOf(ll).split(',').map(Number);
+  const blob=(cq,cr,who,n)=>{for(let k=0;k<n;k++){const q=cq+Math.round((Math.random()-.5)*5),r=cr+Math.round((Math.random()-.5)*5);const id=q+','+r;if(!S.own[id])S.own[id]=who}};
+  blob(h[0]+7,h[1]-3,'r1',14);blob(h[0]-6,h[1]+5,'r2',14);blob(h[0]+2,h[1]+8,'r1',8);save();
+}
+
+/* ---------- tokens ---------- */
+let tokens=[];const tokLayer=L.layerGroup().addTo(map);
+function spawnTokens(ll){
+  tokens=tokens.filter(t=>map.distance(t.ll,ll)<700);
+  while(tokens.length<14){
+    const d=60+Math.random()*420,a=Math.random()*Math.PI*2,rare=Math.random()<.12;
+    const tll=L.latLng(ll.lat+d*Math.cos(a)/111320,ll.lng+d*Math.sin(a)/(111320*Math.cos(ll.lat*Math.PI/180)));
+    const m=L.marker(tll,{icon:L.divIcon({className:'',html:`<div class="tok-ico${rare?' rare':''}">${rare?'50':'10'}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).addTo(tokLayer);
+    tokens.push({ll:tll,v:rare?50:10,m});
+  }
+}
+
+/* ---------- player ---------- */
+let me=null,meMarker=null,trail=null,running=false,sess={m:0,t0:0},lastFix=null,mode='Idle',sim=false,simSpeed=1.4,simTarget=null,follow=true;
+const MULT={Walking:3,Running:3,Cycling:2,Driving:1,Idle:0};
+function classify(v){return v<0.4?'Idle':v<2.5?'Walking':v<5?'Running':v<9?'Cycling':'Driving'}
+function setPos(ll,speed){
+  const first=!me;me=ll;
+  if(!meMarker){meMarker=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="me-ico"></div>',iconSize:[26,26],iconAnchor:[13,13]}),zIndexOffset:1000}).addTo(map)}else meMarker.setLatLng(ll);
+  if(first){map.setView(ll,17);seedRivals(ll);Object.entries(S.own).forEach(([id,w])=>drawHex(id,w))}
+  if(follow)map.panTo(ll,{animate:true});
+  spawnTokens(ll);
+  if(!running)return;
+  if(lastFix){const d=map.distance(lastFix,ll);if(d<200){sess.m+=d;S.totalM+=d}}
+  lastFix=ll;
+  mode=classify(speed??0);$('mode').textContent=mode+(MULT[mode]?` ×${MULT[mode]}`:'');
+  trail?trail.addLatLng(ll):trail=L.polyline([ll],{color:'#fff',weight:3,opacity:.7,dashArray:'4 6'}).addTo(map);
+  if(mode!=='Idle'){
+    const id=hexOf(ll),prev=S.own[id];
+    if(prev!=='me'){S.own[id]='me';drawHex(id,'me');toast(prev?'Zone taken from rival!':'Zone claimed');S.tokens+=prev?5:1}
+  }
+  for(const t of [...tokens]){if(map.distance(t.ll,ll)<30){const gain=t.v*Math.max(1,MULT[mode]);S.tokens+=gain;tokLayer.removeLayer(t.m);tokens.splice(tokens.indexOf(t),1);toast('+'+gain+' tokens')}}
+  hud();save();
+}
+function hud(){
+  $('tok').textContent=S.tokens.toLocaleString()+' tokens';$('hex').textContent=countMine()+' zones';
+  const mi=sess.m/1609.34;$('sDist').textContent=mi.toFixed(2)+' mi';$('sSteps').textContent=Math.round(sess.m/0.76).toLocaleString();
+}
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1400)}
+
+/* ---------- real GPS ---------- */
+let watch=null,gpsPrev=null;
+function startGPS(){
+  if(!navigator.geolocation){toast('No GPS here. Use test mode');return}
+  watch=navigator.geolocation.watchPosition(p=>{
+    if(sim)return;
+    const ll=L.latLng(p.coords.latitude,p.coords.longitude);
+    let v=p.coords.speed;
+    if(v==null||isNaN(v)){v=gpsPrev?map.distance(gpsPrev.ll,ll)/Math.max(.5,(p.timestamp-gpsPrev.t)/1000):0}
+    if(p.coords.accuracy>60)v=0; // poor fix: don't claim
+    gpsPrev={ll,t:p.timestamp};setPos(ll,v);
+  },e=>{toast(e.code===1?'Location blocked. Allow it in Settings':'GPS not ready yet')},{enableHighAccuracy:true,maximumAge:1000,timeout:20000});
+}
+
+/* ---------- test mode ---------- */
+$('simBtn').onclick=()=>{sim=!sim;$('simBtn').classList.toggle('on',sim);$('sim').classList.toggle('on',sim);if(sim&&!me)setPos(map.getCenter(),0);toast(sim?'Tap the map to move':'Real GPS')};
+document.querySelectorAll('#sim button').forEach(b=>b.onclick=()=>{simSpeed=+b.dataset.s;document.querySelectorAll('#sim button').forEach(x=>x.classList.toggle('on',x===b))});
+map.on('click',e=>{if(sim){simTarget=e.latlng;follow=true}});
+map.on('dragstart',()=>{follow=false});
+setInterval(()=>{
+  if(!sim||!simTarget||!me)return;
+  const d=map.distance(me,simTarget),step=simSpeed*0.5;
+  if(d<=step){setPos(simTarget,simSpeed);simTarget=null;if(running)setTimeout(()=>{mode='Idle';$('mode').textContent='Idle'},600);return}
+  const f=step/d;setPos(L.latLng(me.lat+(simTarget.lat-me.lat)*f,me.lng+(simTarget.lng-me.lng)*f),simSpeed);
+},500);
+
+/* ---------- controls ---------- */
+$('center').onclick=()=>{follow=true;if(me)map.setView(me,17)};
+$('go').onclick=()=>{
+  running=!running;$('go').textContent=running?'Stop':'Start';$('go').classList.toggle('stop',running);$('stats').classList.toggle('on',running);
+  if(running){sess={m:0,t0:Date.now()};lastFix=me;if(trail){map.removeLayer(trail);trail=null}toast('Session started')}
+  else{mode='Idle';$('mode').textContent='Idle';toast(`Done: ${(sess.m/1609.34).toFixed(2)} mi`)}
+};
+setInterval(()=>{if(!running)return;const s=Math.floor((Date.now()-sess.t0)/1000);$('sTime').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},1000);
+$('enter').onclick=()=>{$('start').style.display='none';startGPS()};
+hud();
+}
+</script>
+</body>
+</html>
