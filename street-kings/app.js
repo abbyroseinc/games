@@ -40,7 +40,8 @@ const fresh = () => ({
   opts: {remind: false, healthWater: false, awake: true, test: !NATIVE},
   home: null, own: {}, xp: 0, tokens: 0, week: {id: weekKey(), pts: 0},
   collected: {}, sessions: [], days: {}, recentFood: [], lastPos: null,
-  health: false, lastRaid: 0, steals: 0, streak: {n: 0, last: 0}
+  health: false, lastRaid: 0, steals: 0, streak: {n: 0, last: 0},
+  zl: {}, boost: {x2: 0, mag: 0}, trail: '#f2692a', trails: ['#f2692a'], rain: {}, lastPay: 0
 });
 let S = fresh();
 function loadLocal() { try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.v === 1) return j; } catch (e) {} return null; }
@@ -82,6 +83,9 @@ function addPts(p) {
   const after = lvlOf(S.xp);
   if (after > before) setTimeout(() => { toast('Level up! You are level ' + after); buzz('HEAVY'); }, 700);
 }
+const boostX = () => S.boost.x2 > Date.now() ? 2 : 1;
+const magnetOn = () => S.boost.mag > Date.now();
+const paceTxt = (sec, m) => { if (m < 30 || sec <= 0) return '--'; const per = sec / miOrKm(m); if (per > 3600) return '--'; return Math.floor(per / 60) + ':' + pad(Math.round(per % 60)); };
 const initial = n => (String(n || '?').trim()[0] || '?').toUpperCase();
 const avatar = (name, team) => `<span class="av" style="background:${TEAMS[team].col}">${esc(initial(name))}</span>`;
 const topMode = s => { const t = Object.entries(s.byMode || {}).sort((a, b) => b[1] - a[1])[0]; return t ? t[0] : 'Idle'; };
@@ -137,22 +141,31 @@ function runRaids() {
   const d = dayNum(); if (S.lastRaid === d) return; S.lastRaid = d;
   const now = Date.now(); let lost = 0;
   for (const [id, ts] of Object.entries(S.own)) {
-    if (now - ts < 3 * 864e5) continue;
+    if (now - ts < 3 * 864e5 || S.zl[id]) continue;
     const [q, r] = id.split(',').map(Number);
     if (hash(q, r, d, 9) < 0.035) { delete S.own[id]; lost++; }
   }
   if (lost) setTimeout(() => toast(`Rivals took ${lost} of your zones. Take them back!`), 1800);
   save();
 }
-const ownLayer = L.layerGroup().addTo(map), rivLayer = L.layerGroup().addTo(map);
+function payDaily() {
+  const d = dayNum(); if (S.lastPay === d) return;
+  const first = !S.lastPay; S.lastPay = d;
+  let pay = 0; for (const [id, l] of Object.entries(S.zl)) { if (!S.own[id]) { delete S.zl[id]; continue; } pay += l === 2 ? 2 : l === 3 ? 10 : 0; }
+  if (pay && !first) { S.tokens += pay; setTimeout(() => toast(`Your walls and castles paid ${pay} tokens`), 2600); }
+  save();
+}
+const ownLayer = L.layerGroup().addTo(map), rivLayer = L.layerGroup().addTo(map), castleLayer = L.layerGroup().addTo(map);
 const ownShapes = {};
 let viewCounts = {orange: 0, red: 0, blue: 0};
 function drawOwn(id) {
   if (ownShapes[id]) return;
   const [q, r] = id.split(',').map(Number), col = TEAMS[S.team].col;
-  ownShapes[id] = L.polygon(hexPoly(q, r), {renderer, color: col, weight: 2, fillColor: col, fillOpacity: .42, interactive: false}).addTo(ownLayer);
+  const lv = S.zl[id] || 0;
+  ownShapes[id] = L.polygon(hexPoly(q, r), {renderer, color: lv ? '#1b1b1f' : col, weight: lv ? 1.5 + lv : 2, fillColor: col, fillOpacity: .42 + lv * .1, interactive: false}).addTo(ownLayer);
+  if (lv >= 2) L.marker(hexCenter(q, r), {icon: L.divIcon({className: '', html: `<div class="castle-ico">${ic(lv === 3 ? 'castle' : 'shield')}</div>`, iconSize: [22, 22], iconAnchor: [11, 11]}), interactive: false}).addTo(castleLayer);
 }
-function redrawAllOwn() { ownLayer.clearLayers(); for (const k in ownShapes) delete ownShapes[k]; Object.keys(S.own).forEach(drawOwn); }
+function redrawAllOwn() { ownLayer.clearLayers(); castleLayer.clearLayers(); for (const k in ownShapes) delete ownShapes[k]; Object.keys(S.own).forEach(drawOwn); }
 function drawRivals() {
   rivLayer.clearLayers(); viewCounts = {orange: 0, red: 0, blue: 0};
   if (map.getZoom() < 14) return;
@@ -185,11 +198,12 @@ function cellTokens(cx, cy) {
   return out;
 }
 const gotToday = () => (S.collected[dayKey()] ||= []);
+const extras = () => { const got = new Set(gotToday()); return (S.rain[dayKey()] || []).filter(t => !got.has(t.id)).map(t => ({id: t.id, ll: L.latLng(t.lat, t.lng), v: t.v})); };
 function tokensAround(ll, rc) {
   const p = proj(ll), cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL), got = new Set(gotToday()), out = [];
   for (let x = cx - rc; x <= cx + rc; x++) for (let y = cy - rc; y <= cy + rc; y++)
     for (const t of cellTokens(x, y)) if (!got.has(t.id)) out.push(t);
-  return out;
+  return out.concat(extras());
 }
 function drawTokens() {
   const want = {}, got = new Set(gotToday());
@@ -201,6 +215,7 @@ function drawTokens() {
       for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++)
         for (const t of cellTokens(x, y)) if (!got.has(t.id)) want[t.id] = t;
   }
+  if (map.getZoom() >= 14) for (const t of extras()) want[t.id] = t;
   for (const id in tokMarks) if (!want[id]) { tokLayer.removeLayer(tokMarks[id]); delete tokMarks[id]; }
   for (const id in want) if (!tokMarks[id]) {
     const t = want[id], cls = t.v === 200 ? ' epic' : t.v === 50 ? ' rare' : '';
@@ -210,9 +225,9 @@ function drawTokens() {
 function collectNear(ll, mult) {
   const got = gotToday();
   for (const t of tokensAround(ll, 1)) {
-    if (map.distance(t.ll, ll) > 30) continue;
+    if (map.distance(t.ll, ll) > (magnetOn() ? 100 : 30)) continue;
     got.push(t.id);
-    const gain = t.v * Math.max(1, mult);
+    const gain = t.v * Math.max(1, mult) * boostX();
     S.tokens += gain; today().tokens++; addPts(gain); if (sess) { sess.tokens += gain; sess.pts += gain; }
     if (tokMarks[t.id]) { tokLayer.removeLayer(tokMarks[t.id]); delete tokMarks[t.id]; }
     toast('+' + gain + ' tokens'); buzz('HEAVY');
@@ -226,7 +241,10 @@ function zoneInfo(ll) {
   let col, title, body;
   if (S.own[id]) {
     col = TEAMS[S.team].col; title = 'Your zone';
-    body = `<b>Held by you</b><div class="note">Since ${esc(new Date(S.own[id]).toLocaleDateString(undefined, {month: 'short', day: 'numeric'}))}. Rivals can raid zones older than 3 days, so pass through again to keep it safe.</div>`;
+    const lv = S.zl[id] || 0, names = ['Open', 'Shield', 'Wall', 'Castle'], cost = [60, 180, 500][lv];
+    body = `<b>${lv ? names[lv] : 'Held by you'}</b><div class="note">Since ${esc(new Date(S.own[id]).toLocaleDateString(undefined, {month: 'short', day: 'numeric'}))}. ${lv ? 'Safe from raids.' : 'Rivals can raid zones older than 3 days.'}${lv >= 2 ? ` Pays ${lv === 3 ? 10 : 2} tokens a day.` : ''}</div>` +
+      `<div class="zlvl">${[1, 2, 3].map(l => `<span class="${lv >= l ? 'on' : ''}">${names[l]}</span>`).join('')}</div>` +
+      (lv < 3 ? `<button class="btn small" id="zUp" ${S.tokens < cost ? 'disabled' : ''}>${ic(['shield', 'shield', 'castle'][lv], 'width:16px;height:16px')}Upgrade to ${names[lv + 1]} · ${cost}</button>` : '');
   } else {
     const t = rivalOf(q, r);
     if (t && t !== S.team) { col = TEAMS[t].col; title = TEAMS[t].name; body = `<b>Rival zone</b><div class="note">Move through it during a session to take it. Steals pay 25 points × your mode bonus.</div>`; }
@@ -236,15 +254,21 @@ function zoneInfo(ll) {
   if (me) body += `<div class="note" style="margin-top:6px">${esc(shortDist(map.distance(me, hexCenter(q, r))))} away</div>`;
   $('zTitle').firstChild.textContent = title + ' ';
   $('zHex').setAttribute('fill', col); $('zBody').innerHTML = body; openM('mZone');
+  const up = $('zUp'); if (up) up.onclick = () => {
+    const lv = S.zl[id] || 0, cost = [60, 180, 500][lv]; if (S.tokens < cost) return;
+    S.tokens -= cost; S.zl[id] = lv + 1; save(); redrawAllOwn(); hud(); buzz('HEAVY');
+    toast(['', 'Shield up! Safe from raids', 'Wall built! +2 tokens a day', 'Castle built! +10 tokens a day'][lv + 1]); zoneInfo(ll);
+  };
 }
 
 /* ---------------- player + sessions ---------------- */
+let lastDone = null;
 let me = null, meMark = null, follow = true, sess = null, trail = null, lastFix = null, speeds = [];
 const classify = v => v < 0.5 ? 'Idle' : v < 2.6 ? 'Walking' : v < 5 ? 'Running' : v < 9 ? 'Cycling' : 'Driving';
 map.on('dragstart', () => { follow = false; });
 $('bMe').onclick = () => { follow = true; if (me) map.setView(me, Math.max(map.getZoom(), 17)); };
 
-function onPos(lat, lng, speed, acc, time) {
+function onPos(lat, lng, speed, acc, time, alt, vacc) {
   const ll = L.latLng(lat, lng), first = !me;
   me = ll; S.lastPos = [lat, lng];
   if (!meMark) meMark = L.marker(ll, {icon: L.divIcon({className: '', html: '<div class="me-ico"></div>', iconSize: [22, 22], iconAnchor: [11, 11]}), zIndexOffset: 1000, interactive: false}).addTo(map);
@@ -262,6 +286,8 @@ function onPos(lat, lng, speed, acc, time) {
       const d = map.distance(lastFix.ll, ll), dt = (time - lastFix.t) / 1000;
       if (d < 400 && !(dt > 0 && d / dt > 70)) {
         sess.m += d;
+        const unitM = S.units === 'mi' ? 1609.344 : 1000;
+        if (Math.floor(sess.m / unitM) > sess.splits.length) { const now2 = Date.now(), t0 = sess.lastSplitT || sess.t0; sess.splits.push((now2 - t0) / 1000); sess.lastSplitT = now2; toast(`${S.units === 'mi' ? 'Mile' : 'Km'} ${sess.splits.length}: ${fmtTime(sess.splits[sess.splits.length - 1])}`); }
         if (mode !== 'Idle') {
           sess.byMode[mode] = (sess.byMode[mode] || 0) + d;
           if (mode !== 'Driving') sess.activeSec += Math.min(dt, 30);
@@ -269,13 +295,17 @@ function onPos(lat, lng, speed, acc, time) {
         }
       }
     }
-    if (trail) trail.addLatLng(ll); else trail = L.polyline([ll], {color: '#f2692a', weight: 5, opacity: .9, lineCap: 'round', lineJoin: 'round'}).addTo(map);
+    const lastR = sess.route[sess.route.length - 1];
+    if (!lastR || map.distance(L.latLng(lastR[0], lastR[1]), ll) >= 8) sess.route.push([+lat.toFixed(6), +lng.toFixed(6)]);
+    if (alt != null && vacc > 0 && vacc < 20) { if (sess.lastAlt == null) sess.lastAlt = alt; else if (Math.abs(alt - sess.lastAlt) > 3) { if (alt > sess.lastAlt) sess.elev += alt - sess.lastAlt; sess.lastAlt = alt; } }
+    if (trail) trail.addLatLng(ll); else trail = L.polyline([ll], {color: S.trail, weight: 5, opacity: .9, lineCap: 'round', lineJoin: 'round'}).addTo(map);
     if (mode !== 'Idle') {
       const id = hexId(ll);
       if (!S.own[id]) {
         const [q, r] = id.split(',').map(Number), was = rivalOf(q, r), stolen = was && was !== S.team;
         S.own[id] = Date.now(); drawOwn(id);
-        const p = (stolen ? 25 : 10) * M.mult;
+        const p = (stolen ? 25 : 10) * M.mult * boostX();
+        if (sess.hexes.length < 400) sess.hexes.push(id);
         addPts(p); sess.zones++; sess.pts += p; today().zones++;
         if (stolen) { S.steals++; today().steals++; drawRivals(); }
         toast(stolen ? `Taken from ${TEAMS[was].name}! +${p}` : `Zone claimed +${p}`); buzz('LIGHT');
@@ -297,7 +327,17 @@ function hud() {
   $('wHexP').setAttribute('fill', t.col);
   $('hAv').firstChild.textContent = initial(S.name); $('hAv').style.background = t.col; $('hLv').textContent = l;
   $('hName').textContent = S.name || 'Street King';
-  if (sess) { $('lDist').textContent = miOrKm(sess.m).toFixed(2); $('lDistU').textContent = S.units; $('lZones').textContent = sess.zones; $('lPts').textContent = num(sess.pts); }
+  if (sess) {
+    const el = (Date.now() - sess.t0) / 1000, foot = sessFoot(sess) + (sess.byMode.Cycling || 0);
+    $('lDist').textContent = miOrKm(sess.m).toFixed(2); $('lDistU').textContent = S.units; $('lZones').textContent = sess.zones; $('lPts').textContent = num(sess.pts);
+    $('lPace').textContent = paceTxt(el, foot || sess.m); $('lPaceU').textContent = 'avg /' + S.units;
+    $('lElev').textContent = S.units === 'mi' ? num(sess.elev * 3.281) : num(sess.elev); $('lElevU').textContent = S.units === 'mi' ? 'ft climb' : 'm climb';
+    $('lSplit').textContent = sess.splits.length ? fmtTime(sess.splits[sess.splits.length - 1]) : '--'; $('lSplitU').textContent = 'last ' + (S.units === 'mi' ? 'mile' : 'km');
+    liveActivity('update');
+  }
+  const bx = S.boost.x2 > Date.now(), mg = magnetOn();
+  $('boostPill').style.display = bx || mg ? '' : 'none';
+  if (bx || mg) $('boostTxt').textContent = [bx ? '2× ' + Math.ceil((S.boost.x2 - Date.now()) / 60000) + 'm' : '', mg ? 'Magnet ' + Math.ceil((S.boost.mag - Date.now()) / 60000) + 'm' : ''].filter(Boolean).join(' · ');
   const ready = quests().filter(q => q.done && !q.claimed).length;
   $('questN').style.display = ready ? '' : 'none'; $('questN').textContent = ready; $('hQDot').style.display = ready ? '' : 'none';
   const near = me ? tokensAround(me, 1).filter(x => map.distance(x.ll, me) < 300).length : 0;
@@ -319,22 +359,24 @@ async function startSession() {
     SK.startTracking().catch(() => {});
     if (S.opts.awake) SK.keepAwake({on: true}).catch(() => {});
   }
-  sess = {t0: Date.now(), m: 0, zones: 0, tokens: 0, pts: 0, byMode: {}, activeSec: 0};
+  sess = {t0: Date.now(), m: 0, zones: 0, tokens: 0, pts: 0, byMode: {}, activeSec: 0, route: me ? [[me.lat, me.lng]] : [], splits: [], elev: 0, lastAlt: null, hexes: []};
   speeds = []; lastFix = me ? {ll: me, t: Date.now()} : null;
   if (trail) { map.removeLayer(trail); trail = null; }
   recUI(true);
   $('modeTxt').textContent = 'Waiting for movement'; $('modeSub').textContent = 'Start moving to claim zones'; $('mult').textContent = '×0';
   $('modeUse').setAttribute('href', '#i-pause'); $('recTime').textContent = '00:00';
   setTimeout(() => map.invalidateSize(), 60);
-  hud(); buzz('MEDIUM');
+  hud(); buzz('MEDIUM'); liveActivity('start');
 }
 function stopSession() {
-  const s = sess; sess = null;
+  const s = sess; sess = null; liveActivity('end');
   if (NATIVE && SK) { SK.keepAwake({on: false}).catch(() => {}); if (document.hidden) SK.stopTracking().catch(() => {}); }
   recUI(false);
   const dur = (Date.now() - s.t0) / 1000;
   if (dur > 20 || s.m > 30) {
-    S.sessions.unshift({t: s.t0, dur, m: s.m, zones: s.zones, tokens: s.tokens, pts: s.pts, byMode: s.byMode, activeSec: s.activeSec});
+    const step = Math.max(1, Math.ceil(s.route.length / 500));
+    S.sessions.unshift({t: s.t0, dur, m: s.m, zones: s.zones, tokens: s.tokens, pts: s.pts, byMode: s.byMode, activeSec: s.activeSec,
+      route: s.route.filter((_, i) => i % step === 0 || i === s.route.length - 1), splits: s.splits, unit: S.units, elev: Math.round(s.elev), hexes: s.hexes});
     S.sessions = S.sessions.slice(0, 300);
     const tm = topMode(s);
     $('sumStats').innerHTML = [
@@ -342,6 +384,7 @@ function stopSession() {
       ['hex', s.zones, 'Zones', '#f2692a'], ['star', num(s.pts), 'Points', '#f6b40e'],
       ['bolt', num(s.tokens), 'Tokens', '#f6b40e'], [MODES[tm].ic, tm, 'Mostly', MODES[tm].col]
     ].map(([i, b, l, c]) => `<div class="tile" style="box-shadow:none;background:var(--card2)"><span class="ti" style="background:${c}1f;color:${c}">${ic(i)}</span><span><b>${esc(b)}</b><small>${l}</small></span></div>`).join('');
+    lastDone = S.sessions[0];
     openM('mSum');
   }
   save(); hud(); buzz('MEDIUM');
@@ -360,7 +403,7 @@ function startBrowserGPS() {
   } catch (e) { setTest(true); }
 }
 if (NATIVE && SK) {
-  SK.addListener('location', d => { if (!S.opts.test) onPos(d.lat, d.lng, d.speed, d.accuracy, d.time); });
+  SK.addListener('location', d => { if (!S.opts.test) onPos(d.lat, d.lng, d.speed, d.accuracy, d.time, d.alt, d.vacc); });
   SK.addListener('locationError', () => {});
 }
 async function startGPS() {
@@ -501,13 +544,15 @@ function renderHome() {
     ['hex', num(Object.keys(S.own).length), 'Zones held', TEAMS[S.team].col], ['star', num(S.tokens), 'Tokens', '#f6b40e'],
     ['route', miOrKm(wk).toFixed(1) + '<span class="u">' + S.units + '</span>', 'This week', '#22b573'], ['flame', streakNow() + '<span class="u">days</span>', 'Streak', '#e5484d']
   ].map(([i, b, l, c]) => `<div class="tile"><span class="ti" style="background:${c}1f;color:${c}">${ic(i)}</span><span><b>${b}</b><small>${l}</small></span></div>`).join('');
+  const tokTile = $('hTiles').children[1]; if (tokTile) { tokTile.style.cursor = 'pointer'; tokTile.onclick = openShop; }
   $('hQuestList').innerHTML = quests().slice(0, 3).map(questHTML).join('');
   bindClaims($('hQuestList'));
+  setTimeout(() => bindSess($('hSessions')), 0);
   $('hSessions').innerHTML = S.sessions.length ? S.sessions.slice(0, 3).map(sessHTML).join('') : '<div class="item"><span class="ico" style="background:var(--orbg);color:var(--or)">' + ic('route') + '</span><div class="grow"><b>No sessions yet</b><small>Tap START SESSION and go claim your first streets</small></div></div>';
 }
 function sessHTML(s) {
   const d = new Date(s.t), tm = topMode(s), M = MODES[tm];
-  return `<div class="item"><div class="datebadge"><span>${esc(d.toLocaleDateString(undefined, {weekday: 'short'}).toUpperCase())}</span><b>${d.getDate()}</b></div><div class="grow"><b>${esc(tm === 'Idle' ? 'Session' : tm)} · ${s.zones} zones</b><small>${esc(distTxt(s.m))} · ${esc(fmtTime(s.dur))} · ${num(s.pts)} pts</small></div><span class="tag" style="background:${M.col}1a;color:${M.col}">${M.mult}× </span></div>`;
+  return `<div class="item" data-s="${S.sessions.indexOf(s)}" style="cursor:pointer"><div class="datebadge"><span>${esc(d.toLocaleDateString(undefined, {weekday: 'short'}).toUpperCase())}</span><b>${d.getDate()}</b></div><div class="grow"><b>${esc(tm === 'Idle' ? 'Session' : tm)} · ${s.zones} zones</b><small>${esc(distTxt(s.m))} · ${esc(fmtTime(s.dur))} · ${num(s.pts)} pts</small></div><span class="tag" style="background:${M.col}1a;color:${M.col}">${M.mult}× </span></div>`;
 }
 
 /* ---------------- analytics ---------------- */
@@ -547,6 +592,7 @@ function renderStats() {
   $('healthNote').textContent = S.health ? 'Steps, distance and active calories come from Apple Health.' : `Showing ${m.src}. Connect for your real steps, distance and calories.`;
   $('sessCount').textContent = S.sessions.length ? S.sessions.length + ' total' : '';
   $('sessList').innerHTML = S.sessions.length ? S.sessions.slice(0, 30).map(sessHTML).join('') : '<p class="empty">No sessions yet.</p>';
+  bindSess($('sessList'));
 }
 
 /* ---------------- log ---------------- */
@@ -682,6 +728,143 @@ $('bReset').onclick = () => {
   S = Object.assign(fresh(), keep); save(); redrawAllOwn(); drawTokens(); drawRivals(); renderAll(); $('bReset').textContent = 'Reset'; toast('All data reset');
 };
 
+/* ---------------- Live Activity ---------------- */
+let laLast = 0, laOn = false;
+function liveActivity(kind) {
+  if (!(NATIVE && SK)) return;
+  if (kind === 'end') { laOn = false; SK.activityEnd().catch(() => {}); return; }
+  if (!sess) return;
+  const payload = {start: sess.t0, color: TEAMS[S.team].col, distance: distTxt(sess.m), zones: sess.zones, points: Math.round(sess.pts), mode: $('modeTxt').textContent.split(' ')[0] || 'Paused'};
+  if (kind === 'start') { laOn = true; SK.activityStart(payload).catch(() => {}); return; }
+  if (laOn && Date.now() - laLast > 5000) { laLast = Date.now(); SK.activityUpdate(payload).catch(() => {}); }
+}
+
+/* ---------------- session detail ---------------- */
+let sdMap = null, sdLayer = null, sdCur = null;
+function bindSess(root) { root.querySelectorAll('[data-s]').forEach(el => el.onclick = () => openSession(S.sessions[+el.dataset.s])); }
+function openSession(s) {
+  if (!s) return;
+  sdCur = s;
+  const d = new Date(s.t), tm = topMode(s), u = s.unit || S.units, unitM = u === 'mi' ? 1609.344 : 1000;
+  $('sdTitle').firstChild.textContent = (tm === 'Idle' ? 'Session' : tm) + ' · ' + d.toLocaleDateString(undefined, {month: 'short', day: 'numeric'}) + ' ';
+  const foot = sessFoot(s) + (s.byMode.Cycling || 0);
+  $('sdStats').innerHTML = [
+    [distTxt(s.m), 'distance'], [fmtTime(s.dur), 'time'], [paceTxt(s.dur, foot || s.m), 'avg /' + S.units],
+    [s.zones, 'zones'], [num(s.pts), 'points'], [(S.units === 'mi' ? num((s.elev || 0) * 3.281) + ' ft' : num(s.elev || 0) + ' m'), 'climb']
+  ].map(([b, l]) => `<div class="mini"><b>${esc(b)}</b><small>${esc(l)}</small></div>`).join('');
+  const sp = s.splits || [];
+  $('sdSplitsH').style.display = sp.length ? '' : 'none';
+  const best = sp.length ? Math.min(...sp) : 0, worst = sp.length ? Math.max(...sp) : 1;
+  $('sdSplits').innerHTML = sp.map((t, i) => `<div class="split${t === best ? ' best' : ''}"><span class="note">${u === 'mi' ? 'Mi' : 'Km'} ${i + 1}</span><div class="bar"><i style="width:${Math.max(15, best / t * 100)}%"></i></div><b>${fmtTime(t)}</b></div>`).join('');
+  openM('mSess');
+  setTimeout(() => {
+    if (!sdMap) {
+      sdMap = L.map('sdMap', {zoomControl: false, attributionControl: false, dragging: true, scrollWheelZoom: false});
+      sdTiles().addTo(sdMap); sdLayer = L.layerGroup().addTo(sdMap);
+    }
+    sdMap.invalidateSize(); sdLayer.clearLayers();
+    const col = TEAMS[S.team].col;
+    (s.hexes || []).forEach(id => { const [q, r] = id.split(',').map(Number); L.polygon(hexPoly(q, r), {color: col, weight: 1, fillColor: col, fillOpacity: .35}).addTo(sdLayer); });
+    const pts = (s.route || []).map(p => L.latLng(p[0], p[1]));
+    if (pts.length > 1) {
+      L.polyline(pts, {color: S.trail, weight: 5, lineCap: 'round', lineJoin: 'round'}).addTo(sdLayer);
+      L.circleMarker(pts[0], {radius: 6, color: '#fff', weight: 3, fillColor: '#22b573', fillOpacity: 1}).addTo(sdLayer);
+      L.circleMarker(pts[pts.length - 1], {radius: 6, color: '#fff', weight: 3, fillColor: '#1b1b1f', fillOpacity: 1}).addTo(sdLayer);
+      sdMap.fitBounds(L.latLngBounds(pts).pad(.2));
+    } else sdMap.setView(pts[0] || me || DEFAULT, 16);
+  }, 80);
+}
+function sdTiles() {
+  const sl = streetL.getLayers ? null : streetL;
+  if (sl && sl._url) return L.tileLayer(sl._url, {subdomains: 'abcd', maxZoom: 19});
+  return L.layerGroup((streetL.getLayers ? streetL.getLayers() : []).map(o => L.imageOverlay(o._url, o._bounds)));
+}
+$('sdShare').onclick = () => sdCur && shareCard(sdCur);
+$('sumShare').onclick = () => lastDone && shareCard(lastDone);
+
+/* ---------------- share card ---------------- */
+function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+async function shareCard(s) {
+  const W = 1080, Hh = 1920, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
+  const c = cv.getContext('2d'), col = TEAMS[S.team].col, F = '-apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif';
+  const g = c.createLinearGradient(0, 0, 0, Hh); g.addColorStop(0, '#ff9a5c'); g.addColorStop(1, '#f2692a'); c.fillStyle = g; c.fillRect(0, 0, W, Hh);
+  c.fillStyle = 'rgba(255,255,255,.08)';
+  for (let y = 0; y < Hh; y += 90) for (let x = (y / 90 % 2) * 52; x < W; x += 104) { c.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i + Math.PI / 6; c[i ? 'lineTo' : 'moveTo'](x + 46 * Math.cos(a), y + 46 * Math.sin(a)); } c.closePath(); c.fill(); }
+  c.fillStyle = '#fff'; c.font = `900 54px ${F}`; c.fillText('STREET KINGS', 80, 170);
+  c.font = `600 36px ${F}`; c.globalAlpha = .85; c.fillText(new Date(s.t).toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric'}), 80, 225); c.globalAlpha = 1;
+  // route card
+  rr(c, 60, 290, W - 120, 880, 48); c.fillStyle = '#fff'; c.fill();
+  const pts = (s.route || []).map(p => proj(L.latLng(p[0], p[1])));
+  const hx = (s.hexes || []).map(id => id.split(',').map(Number));
+  const all = pts.concat(hx.map(([q, r]) => L.point(R * SQ3 * (q + r / 2), R * 1.5 * r)));
+  if (all.length) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; all.forEach(p => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); });
+    const bw = Math.max(x1 - x0, 200), bh = Math.max(y1 - y0, 200), sc = Math.min((W - 280) / bw, 700 / bh), ox = 60 + (W - 120 - bw * sc) / 2 - x0 * sc + (bw - (x1 - x0)) * sc / 2, oy = 290 + (880 - bh * sc) / 2 - y0 * sc + (bh - (y1 - y0)) * sc / 2;
+    const T = p => [p.x * sc + ox, p.y * sc + oy];
+    c.fillStyle = col; c.globalAlpha = .35; c.strokeStyle = col; c.lineWidth = 3;
+    hx.forEach(([q, r]) => { const cx = R * SQ3 * (q + r / 2), cy = R * 1.5 * r; c.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30), [px, py] = T(L.point(cx + R * Math.cos(a), cy + R * Math.sin(a))); c[i ? 'lineTo' : 'moveTo'](px, py); } c.closePath(); c.fill(); c.globalAlpha = .8; c.stroke(); c.globalAlpha = .35; });
+    c.globalAlpha = 1;
+    if (pts.length > 1) { c.strokeStyle = '#1b1b1f'; c.lineWidth = 12; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); pts.forEach((p, i) => { const [x, y] = T(p); c[i ? 'lineTo' : 'moveTo'](x, y); }); c.stroke();
+      const [sx, sy] = T(pts[0]), [ex, ey] = T(pts[pts.length - 1]); c.fillStyle = '#22b573'; c.beginPath(); c.arc(sx, sy, 20, 0, 7); c.fill(); c.fillStyle = col; c.beginPath(); c.arc(ex, ey, 20, 0, 7); c.fill(); }
+  } else { c.fillStyle = '#8d8d93'; c.font = `600 40px ${F}`; c.fillText('No route recorded', 330, 740); }
+  // stats
+  const foot = sessFoot(s) + (s.byMode.Cycling || 0);
+  const st = [[miOrKm(s.m).toFixed(2), S.units === 'mi' ? 'miles' : 'km'], [fmtTime(s.dur), 'time'], [String(s.zones), 'zones claimed'], [paceTxt(s.dur, foot || s.m), 'avg pace /' + S.units], [num(s.pts), 'points'], [topMode(s), 'mostly']];
+  st.forEach(([v, l], i) => { const x = 80 + (i % 3) * 320, y = 1300 + Math.floor(i / 3) * 210; c.fillStyle = '#fff'; c.font = `900 84px ${F}`; c.fillText(v, x, y); c.font = `600 34px ${F}`; c.globalAlpha = .85; c.fillText(l, x, y + 52); c.globalAlpha = 1; });
+  c.fillStyle = '#fff'; c.font = `700 38px ${F}`; c.fillText((S.name || 'Street King') + ' · ' + TEAMS[S.team].name, 80, 1800);
+  const url = cv.toDataURL('image/png');
+  if (NATIVE && P.Filesystem && P.Share) {
+    try {
+      const f = await P.Filesystem.writeFile({path: 'street-kings-share.png', data: url.split(',')[1], directory: 'CACHE'});
+      await P.Share.share({title: 'My Street Kings session', files: [f.uri]}); return;
+    } catch (e) { if (String(e && e.message || e).toLowerCase().includes('cancel')) return; }
+  }
+  $('shareImg').src = url; openM('mShare');
+}
+
+/* ---------------- shop ---------------- */
+const BOOSTS = [
+  {id: 'x2', name: 'Double points', sub: '2× points on zones and tokens for 30 min', cost: 250, ic: 'bolt', col: '#f2692a'},
+  {id: 'mag', name: 'Token magnet', sub: 'Grab tokens from 100 m away for 20 min', cost: 200, ic: 'magnet', col: '#7c5cff'},
+  {id: 'rain', name: 'Token rain', sub: 'Drop 6 tokens around you right now', cost: 150, ic: 'sparkle', col: '#f6b40e'}
+];
+const TRAILS = [['#f2692a', 'Orange', 0], ['#1b1b1f', 'Black', 100], ['#3b82f6', 'Blue', 150], ['#22b573', 'Green', 150], ['#7c5cff', 'Purple', 200], ['#e5484d', 'Red', 150], ['#1ca7e8', 'Sky', 150], ['#f6b40e', 'Gold', 400], ['#ec4899', 'Pink', 150], ['#14b8a6', 'Teal', 150]];
+function renderShop() {
+  $('shopBal').textContent = num(S.tokens);
+  $('shopBoosts').innerHTML = BOOSTS.map(b => {
+    const active = b.id !== 'rain' && S.boost[b.id] > Date.now();
+    return `<div class="item"><span class="ico" style="background:${b.col}1f;color:${b.col}">${ic(b.ic)}</span><div class="grow"><b>${b.name}</b><small>${active ? 'Active · ' + Math.ceil((S.boost[b.id] - Date.now()) / 60000) + ' min left' : b.sub}</small></div><button class="btn small" data-b="${b.id}" ${S.tokens < b.cost ? 'disabled' : ''}><span class="coin" style="width:14px;height:14px"></span>${b.cost}</button></div>`;
+  }).join('');
+  $('shopBoosts').querySelectorAll('[data-b]').forEach(el => el.onclick = () => buyBoost(el.dataset.b));
+  $('shopTrails').innerHTML = TRAILS.map(([c, n, cost]) => {
+    const own = S.trails.includes(c);
+    return `<button data-c="${c}" class="${S.trail === c ? 'on' : ''}"><i style="background:${c}"></i>${n}<small>${own ? (S.trail === c ? 'Using' : 'Owned') : cost}</small></button>`;
+  }).join('');
+  $('shopTrails').querySelectorAll('[data-c]').forEach(el => el.onclick = () => {
+    const t = TRAILS.find(x => x[0] === el.dataset.c);
+    if (!S.trails.includes(t[0])) { if (S.tokens < t[2]) { toast('Not enough tokens'); return; } S.tokens -= t[2]; S.trails.push(t[0]); toast(t[1] + ' trail unlocked'); buzz('HEAVY'); }
+    S.trail = t[0]; if (trail) trail.setStyle({color: S.trail}); save(); renderShop(); hud();
+  });
+}
+function buyBoost(id) {
+  const b = BOOSTS.find(x => x.id === id); if (S.tokens < b.cost) { toast('Not enough tokens'); return; }
+  if (id === 'rain') {
+    if (!me) { toast('Waiting for your location'); return; }
+    const list = (S.rain[dayKey()] ||= []);
+    for (let i = 0; i < 6; i++) { const d = 25 + Math.random() * 120, a = Math.random() * Math.PI * 2, v = Math.random() < .2 ? 50 : 10;
+      list.push({id: 'rain' + Date.now() + i, lat: me.lat + d * Math.cos(a) / 111320, lng: me.lng + d * Math.sin(a) / (111320 * Math.cos(me.lat * Math.PI / 180)), v}); }
+    drawTokens(); toast('Token rain! 6 tokens dropped near you');
+  } else {
+    const mins = id === 'x2' ? 30 : 20;
+    S.boost[id] = Math.max(Date.now(), S.boost[id] || 0) + mins * 60000;
+    toast(b.name + ' on for ' + mins + ' min');
+  }
+  S.tokens -= b.cost; buzz('HEAVY'); save(); renderShop(); hud();
+}
+const openShop = () => { renderShop(); openM('mShop'); };
+$('bShop').onclick = openShop; $('wTokPill').onclick = openShop;
+setInterval(() => { if (S.boost.x2 > Date.now() - 60000 || S.boost.mag > Date.now() - 60000) hud(); }, 30000);
+
 /* ---------------- tabs ---------------- */
 let cur = 'home';
 function show(v) {
@@ -711,7 +894,7 @@ $('oGo').onclick = () => {
 
 /* ---------------- boot ---------------- */
 function boot2() {
-  redrawAllOwn(); runRaids(); drawRivals(); drawTokens();
+  redrawAllOwn(); runRaids(); payDaily(); drawRivals(); drawTokens();
   $('testBar').classList.toggle('on', S.opts.test);
   if (S.opts.test && !me) onPos(...(S.lastPos || DEFAULT), 0, 5, Date.now());
   startGPS(); refreshHealth(); hud(); renderHome();
@@ -720,7 +903,7 @@ async function boot() {
   let st = null;
   if (PREFS) { try { const r = await PREFS.get({key: KEY}); if (r && r.value) { const j = JSON.parse(r.value); if (j && j.v === 1) st = j; } } catch (e) {} }
   st = st || loadLocal();
-  if (st) S = Object.assign(fresh(), st, {goals: Object.assign(fresh().goals, st.goals), opts: Object.assign(fresh().opts, st.opts), streak: Object.assign(fresh().streak, st.streak || {})});
+  if (st) S = Object.assign(fresh(), st, {goals: Object.assign(fresh().goals, st.goals), opts: Object.assign(fresh().opts, st.opts), streak: Object.assign(fresh().streak, st.streak || {}), boost: Object.assign(fresh().boost, st.boost || {})});
   for (const k of Object.keys(S.collected)) if (dayNum() - dayNum(new Date(k + 'T12:00')) > 3) delete S.collected[k];
   if (S.lastPos) map.setView(S.lastPos, 16);
   hud();

@@ -258,3 +258,24 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .teampick small{color:var(--mute);font-size:11px}
 @media (max-width:360px){.teampick small{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- v3 additions ---------- */
+.stat3.small .sbox{padding:8px 6px}
+.stat3.small .sbox b{font-size:16px}
+.shoph{margin:16px 0 8px;font-size:13px;color:var(--mute);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.trails{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.trails button{border:0;background:var(--card2);border-radius:16px;padding:10px 4px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:700}
+.trails button i{width:34px;height:34px;border-radius:50%;display:block;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+.trails button.on{background:var(--orbg);outline:2px solid var(--or)}
+.trails small{color:var(--mute);font-weight:600}
+#sdMap{height:220px;border-radius:18px;overflow:hidden;background:#eceae6}
+.split{display:grid;grid-template-columns:40px 1fr 64px;align-items:center;gap:10px;padding:6px 0;font-size:13px}
+.split b{text-align:right}
+.split .bar{height:8px}
+.split.best .bar i{background:var(--green)}
+.zlvl{display:flex;gap:6px;margin:10px 0}
+.zlvl span{flex:1;text-align:center;padding:8px 4px;border-radius:12px;background:var(--card2);font-size:11px;font-weight:700;color:var(--mute)}
+.zlvl span.on{background:var(--orbg);color:var(--or)}
+.castle-ico{width:22px;height:22px;border-radius:7px;background:#fff;color:var(--or);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.castle-ico svg{width:15px;height:15px}
+.btn:disabled{opacity:.4;box-shadow:none}
