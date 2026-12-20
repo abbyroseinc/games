@@ -3,123 +3,227 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#0f1220">
+<meta name="theme-color" content="#0c0f1d">
 <title>Street Kings</title>
 <link rel="stylesheet" href="lib/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/><path d="m2 17.5 10 5 10-5"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></symbol>
+  <symbol id="i-quest" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-radar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 6-6"/><circle cx="16" cy="9" r="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="m9 21 2-6 3 3v3M14 9l-3 1-2 4M11 10l3-1 2 3 3 1"/></symbol>
+  <symbol id="i-run" viewBox="0 0 24 24"><circle cx="15" cy="4" r="2"/><path d="m5 21 4-4 2 1 2-4M8 11l3-3 4 1 1 4 4 1M13 14l2 3-1 4"/></symbol>
+  <symbol id="i-bike" viewBox="0 0 24 24"><circle cx="5.5" cy="17" r="3.5"/><circle cx="18.5" cy="17" r="3.5"/><path d="M5.5 17 9 9h6l3.5 8M9 9 12 17l3-8M14 5h3"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><path d="M3 12h18"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6.5 6.8 6.5 11.2a6.5 6.5 0 0 1-13 0C5.5 9.8 12 3 12 3Z"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c4 0 7-2.8 7-7 0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-2 2-5 5-5 8 0 4.2 3 7 7 7Z"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 18h18M4 15 3 7l5 4 4-7 4 7 5-4-1 8H4Z"/></symbol>
+  <symbol id="i-steps" viewBox="0 0 24 24"><path d="M6 14c-1.5 0-2.5-2-2.5-5S4.5 3 6.5 3 9 5.5 8.5 8 7.5 14 6 14ZM5 17h3.5M16 20c1.5 0 2.5-2 2.5-5s-1-6-3-6-2.5 2.5-2 5 1 6 2.5 6ZM15 23h3.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-hex" viewBox="0 0 24 24"><path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3L12 2.5Z"/></symbol>
+  <symbol id="i-fork" viewBox="0 0 24 24"><path d="M7 2v7a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V2M9 11v11M17 22V2c-2 1-3.5 3.5-3.5 7v4H17"/></symbol>
+  <symbol id="i-sunrise" viewBox="0 0 24 24"><path d="M12 2v4M4.9 8.9l1.4 1.4M2 16h2M20 16h2M17.7 10.3l1.4-1.4M2 20h20M7 16a5 5 0 0 1 10 0"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-cookie" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 4 4 0 0 1-4-4 4 4 0 0 1-5-5Z"/><path d="M8.5 9.5h.01M15.5 15.5h.01M9.5 15h.01M12 12h.01"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8Z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.5 2.9 6 6.6.8-4.9 4.6 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.3l6.6-.8L12 2.5Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 22s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+</svg>
 
-<!-- MAP -->
+<!-- ================= MAP ================= -->
 <section class="view on" id="v-map">
   <div id="map"></div>
-  <div id="hud">
-    <span class="chip" id="cLvl">Lv 1</span>
-    <span class="chip" id="cTok">0</span>
-    <span class="chip" id="cZone">0 zones</span>
-    <span class="sp"></span>
-  </div>
-  <div id="mapBtns">
-    <button class="fab" id="bLayer" aria-label="Switch map and satellite">SAT</button>
-    <button class="fab" id="bMe" aria-label="Center on me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
-  </div>
-  <div id="sessPanel">
-    <span class="chip" id="modeBadge">Walking ×3</span>
-    <div id="liveStats">
-      <div><b id="lDist">0.00</b><span id="lDistU">mi</span></div>
-      <div><b id="lTime">0:00</b><span>time</span></div>
-      <div><b id="lZones">0</b><span>zones</span></div>
-      <div><b id="lPts">0</b><span>points</span></div>
+  <div id="topbar">
+    <button id="prof" aria-label="Open profile">
+      <span class="av" id="pAv">S<span class="lv" id="pLv">1</span></span>
+      <span style="text-align:left"><span class="nm" id="pName">Street King</span><span class="xp"><i id="pXp" style="width:0"></i></span></span>
+    </button>
+    <div id="wallet">
+      <span class="pill"><span class="coin"></span><span id="wTok">0</span></span>
+      <span class="pill"><svg class="hexi" viewBox="0 0 24 24"><path id="wHexP" d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3L12 2.5Z" fill="#ff8a1f"/></svg><span id="wZone">0</span></span>
+      <span class="pill" id="streak"><svg class="i" style="width:18px;height:18px"><use href="#i-flame"/></svg><span id="wStreak">0</span></span>
     </div>
-    <div id="testBar"><span>Test mode: tap map to move at</span><button data-s="1.4" class="on">Walk</button><button data-s="3">Run</button><button data-s="6">Cycle</button><button data-s="15">Drive</button></div>
-    <button id="goBtn">Start session</button>
+  </div>
+  <div id="rightBtns">
+    <button class="rb" id="bLayer" aria-label="Satellite view"><svg class="i"><use href="#i-layers"/></svg></button>
+    <button class="rb" id="bMe" aria-label="Center on me"><svg class="i"><use href="#i-locate"/></svg></button>
+  </div>
+  <div id="bottom">
+    <div id="live">
+      <div id="liveTop">
+        <span id="modeIco"><svg class="i"><use id="modeUse" href="#i-pause"/></svg></span>
+        <span><div id="modeTxt">Waiting for movement</div><div id="modeSub">Start moving to claim zones</div></span>
+        <span id="mult">×0</span>
+      </div>
+      <div id="liveGrid">
+        <div><b id="lDist">0.00</b><span id="lDistU">mi</span></div>
+        <div><b id="lTime">0:00</b><span>time</span></div>
+        <div><b id="lZones">0</b><span>zones</span></div>
+        <div><b id="lPts">0</b><span>points</span></div>
+      </div>
+    </div>
+    <div id="testBar"><div class="seg"><button data-s="1.4" class="on">Walk</button><button data-s="3">Run</button><button data-s="6">Cycle</button><button data-s="15">Drive</button></div></div>
+    <div id="actionRow">
+      <button class="side" id="bRadar"><span class="rb"><svg class="i"><use href="#i-radar"/></svg><span class="badge" id="radarN" style="display:none">0</span></span>Nearby</button>
+      <button id="go" aria-label="Start session"><svg><use id="goUse" href="#i-play"/></svg><span id="goTxt">START</span></button>
+      <button class="side" id="bQuests"><span class="rb"><svg class="i"><use href="#i-quest"/></svg><span class="badge" id="questN" style="display:none">0</span></span>Quests</button>
+    </div>
   </div>
 </section>
 
-<!-- FITNESS -->
+<!-- ================= FITNESS ================= -->
 <section class="view" id="v-fit"><div class="page">
-  <h1 class="title">Fitness</h1><p class="sub" id="fitDate">Today</p>
-  <div class="card"><div class="rings"><svg id="rings" width="128" height="128" viewBox="0 0 128 128"></svg><div class="ringlist" id="ringList"></div></div></div>
-  <div class="card" id="healthCard"><h3>Apple Health <small id="healthState">Not connected</small></h3><p class="note" id="healthNote">Connect to use your real steps, distance and active calories.</p><button class="btn small" id="bHealth">Connect Apple Health</button></div>
-  <div class="card"><h3>This week <small>distance from sessions</small></h3><div class="week" id="weekChart"></div></div>
+  <div class="phead"><div><h1 class="rd">Fitness</h1><p id="fitDate">Today</p></div><button class="iconbtn" id="bHealthTop" aria-label="Apple Health"><svg class="i" style="color:#ff5a7a"><use href="#i-heart"/></svg></button></div>
+  <div class="card"><div class="hero"><svg id="rings" width="140" height="140" viewBox="0 0 140 140"></svg><div class="legend" id="legend"></div></div></div>
+  <div class="grid2" style="margin-bottom:12px" id="fitTiles"></div>
+  <div class="card" id="healthCard"><h3>Apple Health <small id="healthState">Not connected</small></h3><p class="note" id="healthNote" style="margin:0 0 12px">Connect to use your real steps, distance and active calories.</p><button class="btn small" id="bHealth"><svg class="i" style="width:18px;height:18px"><use href="#i-heart"/></svg>Connect Apple Health</button></div>
+  <div class="card"><h3>This week <small id="weekTot"></small></h3><div class="week" id="weekChart"></div></div>
   <div class="card"><h3>Sessions <small id="sessCount"></small></h3><div class="list" id="sessList"></div></div>
 </div></section>
 
-<!-- LOG -->
+<!-- ================= LOG ================= -->
 <section class="view" id="v-log"><div class="page">
-  <h1 class="title">Water &amp; food</h1><p class="sub">Log what you drink and eat today.</p>
+  <div class="phead"><div><h1 class="rd">Water &amp; food</h1><p>What you drink and eat today</p></div></div>
   <div class="card">
-    <h3>Water <small id="waterTxt">0 / 2,500 ml</small></h3>
-    <div class="glass" id="glass"></div>
-    <div class="row"><button class="btn water small" data-ml="250">+ 250 ml</button><button class="btn water small" data-ml="500">+ 500 ml</button><button class="btn water small" data-ml="750">+ 750 ml</button><button class="btn ghost small" id="bWaterUndo">Undo</button></div>
+    <h3>Water <small id="waterGoalTxt">Goal 2,500 ml</small></h3>
+    <div class="waterwrap">
+      <div class="bottle"><i id="bottleFill" style="height:0"></i><b id="bottlePct">0%</b></div>
+      <div class="waterinfo">
+        <div class="big" id="waterBig">0 <small>ml</small></div>
+        <div class="wbtns">
+          <button data-ml="250">+250<small>glass</small></button>
+          <button data-ml="500">+500<small>bottle</small></button>
+          <button data-ml="750">+750<small>large</small></button>
+        </div>
+        <div class="row"><button class="btn ghost small" id="bWaterUndo"><svg class="i" style="width:16px;height:16px"><use href="#i-undo"/></svg>Undo</button><button class="btn ghost small" id="bWaterCustom">Custom</button></div>
+      </div>
+    </div>
   </div>
   <div class="card">
-    <h3>Calories <small id="kcalTxt">0 in · 0 burned</small></h3>
-    <div class="grid3"><div class="stat"><b id="kIn">0</b><span>eaten</span></div><div class="stat"><b id="kOut">0</b><span>active burn</span></div><div class="stat"><b id="kNet">0</b><span>net</span></div></div>
+    <h3>Calories <small>today</small></h3>
+    <div class="grid3"><div class="stat"><b id="kIn">0</b><span>eaten</span></div><div class="stat"><b id="kOut" style="color:var(--green)">0</b><span>burned</span></div><div class="stat"><b id="kNet">0</b><span>net</span></div></div>
   </div>
   <div class="card">
-    <h3>Food <button class="btn small" id="bAddFood">+ Add food</button></h3>
-    <div class="list" id="foodList"></div>
-    <div id="recentWrap" style="margin-top:12px;display:none"><p class="note" style="margin:0 0 6px">Quick add again</p><div class="row" id="recent"></div></div>
+    <h3>Food <button class="btn small" id="bAddFood"><svg class="i" style="width:16px;height:16px"><use href="#i-plus"/></svg>Add</button></h3>
+    <div id="foodList"></div>
+    <div id="recentWrap" style="margin-top:14px;display:none"><p class="note" style="margin:0 0 8px">Quick add again</p><div class="row" id="recent"></div></div>
   </div>
 </div></section>
 
-<!-- RANKS -->
+<!-- ================= RANKS ================= -->
 <section class="view" id="v-rank"><div class="page">
-  <h1 class="title">Ranks</h1><p class="sub" id="weekLbl">This week</p>
-  <div class="card"><h3>Teams <small>zones held nearby</small></h3><div class="teams" id="teamBars"></div></div>
-  <div class="card"><h3>Players <small>weekly points</small></h3><div id="rankList"></div><p class="note" style="margin-top:10px">Rival players are AI for now. Real players arrive with multiplayer.</p></div>
-  <div class="card"><h3>You</h3><div class="grid2" id="youStats"></div></div>
-  <div class="card"><h3>Settings</h3>
-    <div class="field"><label>Your name</label><input id="sName" maxlength="20"></div>
-    <div class="field"><label>Units</label><div class="seg" id="sUnits"><button data-u="mi">Miles</button><button data-u="km">Kilometers</button></div></div>
-    <div class="grid2"><div class="field"><label>Daily steps goal</label><input id="sSteps" type="number" inputmode="numeric"></div><div class="field"><label>Daily water goal (ml)</label><input id="sWater" type="number" inputmode="numeric"></div></div>
-    <div class="toggle"><span>Water reminders every 2 hours (9am–9pm)</span><input type="checkbox" id="sRemind"></div>
-    <div class="toggle"><span>Save water to Apple Health</span><input type="checkbox" id="sHealthWater"></div>
-    <div class="toggle"><span>Keep screen on during sessions</span><input type="checkbox" id="sAwake"></div>
-    <div class="toggle"><span>Test mode (tap the map to move)</span><input type="checkbox" id="sTest"></div>
-    <div class="toggle"><span>Home privacy zone<br><small class="note" id="homeNote">Not set. Zones around home won't be shown to others once multiplayer arrives.</small></span><button class="btn ghost small" id="bHome">Set here</button></div>
-    <div class="row" style="margin-top:8px"><button class="btn ghost small" id="bReset">Reset all data</button></div>
-  </div>
-  <p class="note">Map data © OpenStreetMap contributors © CARTO · Imagery © Esri. Your data stays on this iPhone.</p>
+  <div class="phead"><div><h1 class="rd">Ranks</h1><p id="weekLbl">This week</p></div><button class="iconbtn" id="bSettings2" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg></button></div>
+  <div class="card"><div class="podium" id="podium"></div></div>
+  <div class="card"><h3>Leaderboard <small>weekly points</small></h3><div id="rankList"></div><p class="note" style="margin:12px 0 0">Rival players are AI for now. Real players arrive with multiplayer.</p></div>
+  <div class="card"><h3>Crews <small>zones held nearby</small></h3><div class="crews" id="crews"></div></div>
 </div></section>
 
 <nav id="tabs">
-  <button class="on" data-v="map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>Map</button>
-  <button data-v="fit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Fitness</button>
-  <button data-v="log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/></svg>Log</button>
-  <button data-v="rank"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>Ranks</button>
+  <button class="on" data-v="map"><svg class="i"><use href="#i-map"/></svg>Map</button>
+  <button data-v="fit"><svg class="i"><use href="#i-pulse"/></svg>Fitness</button>
+  <button data-v="log"><svg class="i"><use href="#i-drop"/></svg>Log</button>
+  <button data-v="rank"><svg class="i"><use href="#i-trophy"/></svg>Ranks</button>
 </nav>
-
 <div id="toast"></div>
 
-<!-- food sheet -->
-<div class="modal" id="foodModal"><div class="sheet">
-  <h2 class="title">Add food</h2>
+<!-- quests -->
+<div class="modal" id="mQuests"><div class="sheet"><div class="grab"></div>
+  <h2 class="rd">Daily quests <button data-close aria-label="Close">×</button></h2>
+  <p class="note" style="margin:-6px 0 12px" id="questReset">New quests at midnight</p>
+  <div id="questList"></div>
+</div></div>
+
+<!-- radar -->
+<div class="modal" id="mRadar"><div class="sheet"><div class="grab"></div>
+  <h2 class="rd">Nearby tokens <button data-close aria-label="Close">×</button></h2>
+  <div class="list" id="radarList"></div>
+</div></div>
+
+<!-- zone info -->
+<div class="modal" id="mZone"><div class="sheet"><div class="grab"></div>
+  <h2 class="rd" id="zTitle">Zone <button data-close aria-label="Close">×</button></h2>
+  <div class="zinfo"><svg class="hx" viewBox="0 0 24 24"><path id="zHex" d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3L12 2.5Z"/></svg><div id="zBody"></div></div>
+</div></div>
+
+<!-- profile -->
+<div class="modal" id="mProf"><div class="sheet"><div class="grab"></div>
+  <h2 class="rd">Profile <button data-close aria-label="Close">×</button></h2>
+  <div class="row" style="gap:14px;margin-bottom:14px"><span class="av" id="ppAv" style="width:64px;height:64px;font-size:26px">S</span><div style="flex:1"><b id="ppName" style="font-size:20px">Street King</b><div class="note" id="ppCrew"></div><div class="bar" style="margin-top:8px"><i id="ppXp" style="background:linear-gradient(90deg,var(--gold),var(--me))"></i></div><div class="note" id="ppXpTxt" style="margin-top:4px"></div></div></div>
+  <div class="grid3" id="ppStats" style="margin-bottom:16px"></div>
+  <h3 style="font-size:15px;margin-bottom:10px">Badges</h3>
+  <div class="badges" id="badges"></div>
+  <button class="btn ghost wide" id="bSettings" style="margin-top:16px"><svg class="i"><use href="#i-gear"/></svg>Settings</button>
+</div></div>
+
+<!-- settings -->
+<div class="modal" id="mSet"><div class="sheet"><div class="grab"></div>
+  <h2 class="rd">Settings <button data-close aria-label="Close">×</button></h2>
+  <div class="field"><label>Your name</label><input id="sName" maxlength="20"></div>
+  <div class="field"><label>Units</label><div class="seg" id="sUnits"><button data-u="mi">Miles</button><button data-u="km">Kilometers</button></div></div>
+  <div class="grid2"><div class="field"><label>Daily steps goal</label><input id="sSteps" type="number" inputmode="numeric"></div><div class="field"><label>Daily water goal (ml)</label><input id="sWater" type="number" inputmode="numeric"></div></div>
+  <div class="toggle"><span>Water reminders<small>Every 2 hours, 9am to 9pm</small></span><label class="sw"><input type="checkbox" id="sRemind"><span></span></label></div>
+  <div class="toggle"><span>Save water to Apple Health</span><label class="sw"><input type="checkbox" id="sHealthWater"><span></span></label></div>
+  <div class="toggle"><span>Keep screen on during sessions</span><label class="sw"><input type="checkbox" id="sAwake"><span></span></label></div>
+  <div class="toggle"><span>Test mode<small>Tap the map to move your player</small></span><label class="sw"><input type="checkbox" id="sTest"><span></span></label></div>
+  <div class="toggle"><span>Home privacy zone<small id="homeNote">Not set</small></span><button class="btn ghost small" id="bHome"><svg class="i" style="width:16px;height:16px"><use href="#i-pin"/></svg><span id="bHomeTxt">Set here</span></button></div>
+  <div class="toggle"><span>Reset everything<small>Zones, tokens, logs and sessions</small></span><button class="btn ghost small" id="bReset">Reset</button></div>
+  <p class="note" style="margin-top:12px">Map data © OpenStreetMap contributors © CARTO · Imagery © Esri. Your data stays on this iPhone.</p>
+</div></div>
+
+<!-- food -->
+<div class="modal" id="mFood"><div class="sheet"><div class="grab"></div>
+  <h2 class="rd">Add food <button data-close aria-label="Close">×</button></h2>
+  <div class="field"><label>Meal</label><div class="seg" id="fMeal"><button data-m="Breakfast">Breakfast</button><button data-m="Lunch">Lunch</button><button data-m="Dinner">Dinner</button><button data-m="Snack">Snack</button></div></div>
   <div class="field"><label>What did you eat?</label><input id="fName" placeholder="e.g. Chicken wrap"></div>
-  <div class="grid2"><div class="field"><label>Calories (optional)</label><input id="fKcal" type="number" inputmode="numeric" placeholder="kcal"></div>
-  <div class="field"><label>Meal</label><select id="fMeal"><option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snack</option></select></div></div>
-  <div class="row"><button class="btn" id="fSave">Save</button><button class="btn ghost" id="fCancel">Cancel</button></div>
+  <div class="field"><label>Calories (optional)</label><input id="fKcal" type="number" inputmode="numeric" placeholder="kcal"></div>
+  <button class="btn wide" id="fSave">Save</button>
+</div></div>
+
+<!-- custom water -->
+<div class="modal" id="mWater"><div class="sheet"><div class="grab"></div>
+  <h2 class="rd">Custom amount <button data-close aria-label="Close">×</button></h2>
+  <div class="field"><label>Millilitres</label><input id="wAmt" type="number" inputmode="numeric" placeholder="e.g. 330"></div>
+  <button class="btn water wide" id="wSave">Add water</button>
 </div></div>
 
 <!-- session summary -->
-<div class="modal" id="sumModal"><div class="sheet"><h2 class="title">Session done</h2><div class="grid2" id="sumStats"></div><div class="row" style="margin-top:12px"><button class="btn" id="sumOk">Nice</button></div></div></div>
+<div class="modal" id="mSum"><div class="sheet"><div class="grab"></div>
+  <h2 class="rd">Session complete <button data-close aria-label="Close">×</button></h2>
+  <div class="grid2" id="sumStats"></div>
+  <button class="btn wide" data-close style="margin-top:14px">Nice</button>
+</div></div>
 
 <!-- onboarding -->
 <div id="onb"><div class="page">
-  <h1 class="title">Street Kings</h1>
-  <p class="sub" style="font-size:16px">Own your city. Every street you move through becomes yours.</p>
-  <ul class="how">
-    <li><b>Move</b> on foot, by bike or by car. Zones you pass through turn your colour</li>
-    <li><b>Grab tokens</b> on the map: gold 10, blue 50, purple 200</li>
-    <li><b>Walking and running pay 3×</b>, cycling 2×, driving 1×</li>
-    <li><b>Track</b> steps, water and food in the same app</li>
-  </ul>
+  <img class="logo" src="icon.png" alt="">
+  <h1 class="rd">Street Kings</h1>
+  <p class="note" style="font-size:16px;color:var(--ink);opacity:.8">Own your city. Every street you move through becomes yours.</p>
+  <div class="feat">
+    <div><span class="ico" style="background:rgba(255,138,31,.18);color:var(--me)"><svg class="i"><use href="#i-hex"/></svg></span><span><b>Claim zones</b>Walk, run, cycle or drive</span></div>
+    <div><span class="ico" style="background:rgba(255,211,77,.18);color:var(--gold)"><svg class="i"><use href="#i-star"/></svg></span><span><b>Grab tokens</b>New ones every day</span></div>
+    <div><span class="ico" style="background:rgba(52,211,153,.18);color:var(--green)"><svg class="i"><use href="#i-bolt"/></svg></span><span><b>Move = 3×</b>Walking pays most</span></div>
+    <div><span class="ico" style="background:rgba(56,189,248,.18);color:var(--water)"><svg class="i"><use href="#i-drop"/></svg></span><span><b>Stay healthy</b>Steps, water, food</span></div>
+  </div>
   <div class="field"><label>Your name</label><input id="oName" maxlength="20" placeholder="King of Plainsboro"></div>
-  <label class="note" style="font-weight:700">Pick your crew</label>
+  <label class="note" style="font-weight:800">Pick your crew</label>
   <div class="teampick" id="teamPick"></div>
-  <button class="btn" id="oGo" style="min-height:54px;font-size:17px">Start playing</button>
-  <p class="note" style="margin-top:10px">No account. Your location and logs stay on this iPhone.</p>
+  <button class="btn wide" id="oGo" style="min-height:56px;font-size:17px">Start playing</button>
+  <p class="note" style="margin-top:10px;text-align:center">No account. Your location and logs stay on this iPhone.</p>
 </div></div>
 
 <script src="lib/leaflet.js"></script>
