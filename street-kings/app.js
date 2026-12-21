@@ -105,7 +105,7 @@ function ringSvg(size, stroke, frac, col, track = '#f0efec') {
 }
 
 /* ---------------- map ---------------- */
-const DEFAULT = [40.334, -74.600];
+const DEFAULT = [40.784, -73.970];
 const map = L.map('map', {zoomControl: false, attributionControl: true, preferCanvas: true, maxZoom: 19, minZoom: 3}).setView(DEFAULT, 16);
 const renderer = L.canvas({padding: .3}), svgR = L.svg({padding: .5});
 // Backup street map (used only until Apple Maps loads, e.g. on the web or offline)
@@ -895,7 +895,7 @@ async function updateArea(ll) {
   try {
     let a = null;
     if (NATIVE && P.SKNative && P.SKNative.reverseGeocode) a = await P.SKNative.reverseGeocode({lat: ll.lat, lng: ll.lng});
-    else if (ll.lat > 40.2 && ll.lat < 40.45 && ll.lng > -74.75 && ll.lng < -74.45) a = {city: 'Plainsboro', region: 'NJ', cc: 'US'}; // preview map area
+    else if (ll.lat > 40.6 && ll.lat < 40.9 && ll.lng > -74.1 && ll.lng < -73.8) a = {city: 'New York', region: 'NY', cc: 'US'}; // preview map area
     if (a && a.cc) { S.area = {city: a.city || '', region: a.region || '', cc: a.cc.toUpperCase(), lat: ll.lat, lng: ll.lng, t: Date.now()}; save(); if (cur === 'rank') renderRank(); if (cur === 'home') renderHome(); }
   } catch (e) {}
   geoBusy = false;
