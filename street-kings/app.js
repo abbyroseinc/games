@@ -2201,7 +2201,7 @@ async function api(path, body, method) {
 const herePos = () => realPos || (S.realPos ? {lat: S.realPos[0], lng: S.realPos[1]} : null) || (S.opts.test && me ? {lat: me.lat, lng: me.lng} : null);
 let regBusy = false;
 async function ensureAccount() {
-  if (S.acct || regBusy || !serverReady() || !S.onboarded) return !!S.acct;
+  if (S.acct || regBusy || S.opts.test || !serverReady() || !S.onboarded) return !!S.acct;
   const p = herePos(); if (!p) return false;
   regBusy = true;
   try {
@@ -2214,7 +2214,7 @@ async function ensureAccount() {
 X.onClaim = ((orig) => (id, p) => { orig && orig(id, p); if (S.practice) { S.practice.own.push(id); return; } (S.claimQ ||= []).push(id); if (S.claimQ.length > 300) S.claimQ = S.claimQ.slice(-300); })(X.onClaim);
 let syncBusy = false, lastSync = 0;
 async function serverSync(force) {
-  if (gone || S.practice || syncBusy || !serverReady()) return;
+  if (gone || S.practice || S.opts.test || syncBusy || !serverReady()) return;
   if (!force && Date.now() - lastSync < 45000) return;
   if (!await ensureAccount()) return;
   const p = herePos(); if (!p) return;
