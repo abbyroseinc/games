@@ -112,7 +112,7 @@
     <div id="siegeBox"></div>
     <div id="readyCard">
       <div class="top"><span class="ico" style="background:var(--orbg);color:var(--or)"><svg class="i"><use href="#i-hex"/></svg></span><div class="grow"><b>Ready to claim</b><small id="readySub">Walk, run, cycle or drive to own zones</small></div></div>
-      <div class="chips">
+      <div class="chips mapchips">
         <button class="chipbtn" id="bRadar"><svg class="i" style="width:18px;height:18px"><use href="#i-radar"/></svg>Nearby<span class="badge" id="radarN" style="display:none">0</span></button>
         <button class="chipbtn" id="bShop"><svg class="i" style="width:18px;height:18px"><use href="#i-bag"/></svg>Shop</button>
         <button class="chipbtn" id="bQuests"><svg class="i" style="width:18px;height:18px"><use href="#i-quest"/></svg>Quests<span class="badge" id="questN" style="display:none">0</span></button>
@@ -236,6 +236,8 @@
   <div class="toggle"><span>Practice mode<small>Tap the map or use Bot to move. Nothing counts on leaderboards and practice zones are removed when you switch it off</small></span><label class="sw"><input type="checkbox" id="sTest"><span></span></label></div>
   <div class="toggle"><span>Home privacy zone<small id="homeNote">Off</small></span><button class="btn ghost small" id="bHome"><span id="bHomeTxt">Set here</span></button></div>
   <div class="toggle"><span>Reset everything<small>Zones, tokens, logs and sessions</small></span><button class="btn ghost small" id="bReset">Reset</button></div>
+  <div class="toggle"><span>How to play<small>A quick guide to zones, tokens and teams</small></span><button class="btn ghost small" id="bHelp">Open</button></div>
+  <div class="toggle"><span>Weather data<small>Apple Weather and other sources</small></span><button class="btn ghost small" id="bWxLegal">Sources</button></div>
   <div class="toggle"><span>Privacy &amp; support<small>What we collect and how to reach us</small></span><span style="display:flex;gap:6px"><button class="btn ghost small" id="bPrivacy">Privacy</button><button class="btn ghost small" id="bSupport">Help</button></span></div>
   <div class="toggle"><span>Delete my account<small>Removes your profile, zones and leaderboard entry from our server, and all data on this phone. Can’t be undone. Subscriptions are managed by Apple.</small></span><button class="btn ghost small danger" id="bDelAcct">Delete</button></div>
   <p class="note" style="margin-top:12px">Map data © OpenStreetMap contributors © CARTO · Imagery © Esri. Your data stays on this iPhone.</p>
@@ -288,7 +290,7 @@
   <p class="note" style="margin-top:0">Tell us your goal and we'll build a week of walks, workouts and meals. You can change it anytime.</p>
   <div class="field"><label>Goal</label><div class="seg box wrap" id="pGoal"><button data-v="belly">Lose belly fat</button><button data-v="lose">Lose weight</button><button data-v="fit">Get fitter</button><button data-v="stamina">More stamina</button><button data-v="keep">Stay healthy</button></div></div>
   <div class="grid2"><div class="field"><label>Age</label><input id="pAge" type="number" inputmode="numeric" placeholder="31"></div><div class="field"><label>Sex (for calories)</label><div class="seg box" id="pSex"><button data-v="m">Male</button><button data-v="f">Female</button></div></div></div>
-  <div class="grid2"><div class="field"><label id="pHtL">Height (cm)</label><input id="pHt" type="number" inputmode="decimal"></div><div class="field"><label id="pWtL">Weight (kg)</label><input id="pWt" type="number" inputmode="decimal"></div></div>
+  <div class="grid2"><div class="field"><label id="pHtL">Height (cm)</label><div class="htrow"><input id="pHt" type="number" inputmode="decimal"><input id="pHtIn" type="number" inputmode="numeric" placeholder="in"></div></div><div class="field"><label id="pWtL">Weight (kg)</label><input id="pWt" type="number" inputmode="decimal"></div></div>
   <div class="field"><label>How active are you now?</label><div class="seg box wrap" id="pAct"><button data-v="1.2">Mostly sitting</button><button data-v="1.375">Light</button><button data-v="1.55">Active</button><button data-v="1.725">Very active</button></div></div>
   <div class="grid2"><div class="field"><label>Days a week</label><div class="seg box" id="pDays"><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button><button data-v="6">6</button></div></div><div class="field"><label>Minutes a day</label><div class="seg box" id="pMin"><button data-v="20">20</button><button data-v="30">30</button><button data-v="45">45</button><button data-v="60">60</button></div></div></div>
   <div class="field"><label>Food</label><div class="seg box wrap" id="pCuis"><button data-v="Indian">Indian</button><button data-v="Mexican">Mexican</button><button data-v="American">American</button><button data-v="Any">Mix</button></div></div>
@@ -320,6 +322,17 @@
   <p class="fine" id="rpDisclaimer" style="display:none">Photograph the spot only, not people or their homes. Don't go onto private property to take a photo. You are responsible for the photos you take and upload; WalkWars isn't responsible for photos users take of private property or people. Faces are blurred on your phone and hidden location details are removed from the photo before it's sent. Photos are used only to review your report and are deleted after review.</p>
   <button class="btn wide" id="rpSend" style="margin-top:10px">Send report</button>
   <p class="fine">+5 tokens now (up to 3 reports a day) and +25 more when we confirm it.</p>
+</div></div>
+<button id="livePill" hidden><span class="dot"></span><b id="lpMode">Walking</b><span id="lpTxt">00:00 · 0.00 mi</span><span class="go">View ›</span></button>
+<div class="modal" id="mHelp"><div class="sheet"><div class="grab"></div><h2>How to play <button data-close aria-label="Close">×</button></h2>
+  <div class="helpstep"><i>1</i><div><b>Press START on the Map</b><small>Walk, run or cycle. The app works out which from your speed. Keep it recording, even with your phone locked.</small></div></div>
+  <div class="helpstep"><i>2</i><div><b>Claim zones</b><small>Every hexagon you pass through turns your team colour and earns points.</small></div></div>
+  <div class="helpstep"><i>3</i><div><b>Collect tokens</b><small>Coins on the map are near paths you can walk. Spend them in the Shop and on skins.</small></div></div>
+  <div class="helpstep"><i>4</i><div><b>Defend your zones</b><small>Rivals can attack zones you haven't visited in a while. Walk back through to keep them.</small></div></div>
+  <div class="helpstep"><i>5</i><div><b>Track your health</b><small>Log water and food on the Log tab. Home shows steps, calories and your plan.</small></div></div>
+  <div class="helpstep"><i>6</i><div><b>Climb the weekly board</b><small>Ranks shows your area, country and world. Players marked 🤖 are computer players that keep new areas busy.</small></div></div>
+  <div class="helpstep"><i>7</i><div><b>Report a spot</b><small>See something wrong or unsafe while walking? Tap ⚠ on the map. You need to be there in person.</small></div></div>
+  <button class="btn wide" data-close style="margin-top:6px">Got it</button>
 </div></div>
 <div class="modal" id="mWard"><div class="sheet tall ward"><div class="grab"></div>
   <h2>Customize <button data-close aria-label="Close">×</button></h2>
@@ -356,15 +369,14 @@
     <circle cx="150" cy="150" r="13" fill="#f2692a" stroke="#fff" stroke-width="5"/>
   </svg></div>
   <div class="page">
-    <h1 class="rd">Own your city,<br>one street at a time</h1>
-    <p class="lead">Walk, run, cycle or drive. Every zone you pass becomes yours. Track steps, water and food along the way.</p>
-    <div class="field"><label>Your name</label><input id="oName" maxlength="20" placeholder="King of Plainsboro"></div>
+    <h1 class="rd">Walk. Claim zones.<br>Get fit.</h1>
+    <p class="lead">Every zone you walk through becomes yours. Steps, calories and water in one place.</p>
+    <div class="field"><label>Your name</label><input id="oName" maxlength="20" placeholder="Your name"></div>
     <div class="field"><label>Your nationality</label><button class="selbtn" id="oNat"></button></div>
-    <label class="note" style="font-weight:600">Pick your crew</label>
-    <p class="crewinfo">A crew is your team. Zones you claim count for your crew, and the other two crews are your rivals. You can steal their zones and they raid yours. Rivals are computer players for now; real players come with multiplayer.</p>
-    <div class="teampick" id="teamPick"></div>
+    <label class="note" style="font-weight:600">Pick your team <small style="font-weight:500">(you can change it later)</small></label>
+        <div class="teampick" id="teamPick"></div>
     <button class="btn big" id="oGo">GET STARTED</button>
-    <p class="note" style="margin-top:12px;text-align:center">No account. Your location and logs stay on this iPhone.</p>
+    <p class="note" style="margin-top:8px;text-align:center">No sign-up needed.</p>
   </div>
 </div>
 

@@ -262,6 +262,13 @@ async function leaderboard(p, qs) {
   return json(200, {scope, rows, me: {id: p.id, rank, p: p.week === wk ? p.pts : 0}, size, bots});
 }
 async function report(p, b) {
+  // only in person: the player's last check-in must be recent and near the spot; at most 10 a day
+  const lat = +b.lat, lng = +b.lng;
+  if (!(Math.abs(lat) <= 85 && Math.abs(lng) <= 180)) return json(400, {error: 'spot location needed'});
+  if (!p.last || Date.now() - p.last.t > 15 * 60000 || dist(p.last, {lat, lng}) > 300) return json(403, {error: 'be at the spot to report it'});
+  const day = new Date().toISOString().slice(0, 10); if (p.rpDay !== day) { p.rpDay = day; p.rpN = 0; }
+  if (p.rpN >= 10) return json(429, {error: 'daily report limit reached'});
+  p.rpN++; await db.put(p);
   const id = 'r' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
   let photo = null;
   if (b.photo && BUCKET) {

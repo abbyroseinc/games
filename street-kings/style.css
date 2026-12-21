@@ -577,3 +577,54 @@ textarea{width:100%;border:0;background:var(--card2);border-radius:14px;padding:
 @media (prefers-reduced-motion:reduce){.tr-flow,.tr-rainbow,.tr-fire,.zs-pulse,.zs-lava{animation:none}}
 .fsearch button[hidden]{display:none}
 .btn.danger{color:#d93025}
+/* v15 test feedback */
+/* leaderboard: light, matches the rest of the app */
+.board{background:var(--card);color:var(--ink,#1b1b1f);box-shadow:var(--sh);border-radius:24px}
+.board .bhead b,.board .bhead{color:inherit}
+.board .rung{background:var(--card2);color:inherit}
+.board .rung .who small,.board .rung .pt small{color:var(--mute)}
+.board .rung.me{background:var(--orbg);box-shadow:0 0 0 2px var(--or) inset}
+.board .rung .ravt{background:#eef0f5}
+.board .gap{color:var(--mute)}
+.pd .pav{filter:drop-shadow(0 4px 6px rgba(0,0,0,.18))}
+.pd .pp{color:var(--mute);opacity:1}
+.podium2{background:linear-gradient(180deg,#fff7f1,#fff0 80%);border-radius:18px}
+#bWardrobe2{background:var(--orbg);color:var(--or)}
+/* map buttons centred */
+.mapchips{justify-content:center}
+/* live walk bar on other tabs */
+#livePill{position:fixed;left:12px;right:12px;bottom:calc(var(--tabh) + var(--b) + 8px);z-index:900;display:flex;align-items:center;gap:10px;background:#1b1b1f;color:#fff;border:0;border-radius:16px;padding:12px 14px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+#livePill[hidden]{display:none}
+#livePill .dot{width:10px;height:10px;border-radius:50%;background:#ff4d4d;animation:lpblink 1.2s infinite}
+#livePill #lpTxt{flex:1;text-align:left;opacity:.85;font-variant-numeric:tabular-nums}
+#livePill .go{font-weight:800;color:#ffb38a}
+@keyframes lpblink{50%{opacity:.25}}
+/* how to play */
+.helpstep{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.helpstep:last-of-type{border-bottom:0}
+.helpstep i{flex:none;width:28px;height:28px;border-radius:50%;background:var(--orbg);color:var(--or);font-style:normal;font-weight:900;display:grid;place-items:center}
+.helpstep small{display:block;color:var(--mute);margin-top:2px;line-height:1.35}
+/* height: feet + inches side by side */
+.htrow{display:flex;gap:8px}.htrow input{min-width:0;flex:1}.htrow input[hidden]{display:none}
+/* first screen fits without scrolling */
+#onb{overflow:hidden}
+#onb.on{display:flex;flex-direction:column;height:100%}
+#onb .art{height:24vh;min-height:150px;flex:none}
+#onb .art svg{height:100%;width:auto;max-width:88vw}
+#onb .page{flex:1;display:flex;flex-direction:column;padding-top:12px;padding-bottom:calc(var(--b) + 12px);overflow:auto}
+#onb h1{font-size:28px;margin-bottom:6px}
+#onb p.lead{margin-bottom:12px;font-size:14px}
+#onb .field{margin-bottom:10px}
+.teampick{margin:6px 0 12px}
+.teampick button{padding:10px 4px;gap:5px}
+.teampick i{width:34px;height:34px;border-radius:11px}
+.teampick small{display:none}
+#onb #oGo{margin-top:auto}
+/* less scrolling everywhere: tighter cards and gaps */
+.page{padding-top:calc(var(--t) + 8px);padding-bottom:16px}
+.card{padding:13px 14px;margin-bottom:10px;border-radius:20px}
+.page h1{margin-bottom:6px}
+.chase{background:linear-gradient(135deg,#fff3ea,#fff);color:var(--ink,#1b1b1f);box-shadow:var(--sh)}
+.chase::after{background:radial-gradient(circle,rgba(242,105,42,.18),transparent 70%)}
+.chase .rk{color:var(--or)}
+.chase .tgt div{background:#fff;box-shadow:0 1px 0 var(--line) inset,0 0 0 1px var(--line)}

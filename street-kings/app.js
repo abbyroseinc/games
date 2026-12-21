@@ -132,7 +132,17 @@ function mkAttach(lm) {
   const mk = new mapkit.Map(div, {isRotationEnabled: false, isScrollEnabled: false, isZoomEnabled: false, showsCompass: mapkit.FeatureVisibility.Hidden, showsMapTypeControl: false, showsZoomControl: false, showsUserLocationControl: false, showsScale: mapkit.FeatureVisibility.Hidden, mapType: isSat ? mapkit.Map.MapTypes.Hybrid : mapkit.Map.MapTypes.Standard, padding: new mapkit.Padding(0, 0, 0, 0)});
   const sync = () => { const r = mkRect(lm); if (r) mk.setVisibleMapRectAnimated ? mk.setVisibleMapRectAnimated(r, false) : (mk.visibleMapRect = r); };
   lm._zoomAnimated = false; lm.options.zoomAnimation = false; lm.options.fadeAnimation = false; // pinch zoom updates every frame so the two maps stay together
-  lm.on('move zoom resize viewreset', sync); host.classList.add('mk-on'); sync();
+  // during a pinch the Apple map can't redraw every frame, so scale it with the same maths as the pins, then redraw sharp when the zoom ends
+  let pin = null;
+  lm.on('zoomstart', () => { pin = {z: lm.getZoom(), ll: lm.containerPointToLatLng([0, 0])}; });
+  lm.on('zoom', () => {
+    if (!pin) return sync();
+    const k = Math.pow(2, lm.getZoom() - pin.z), t = lm.latLngToContainerPoint(pin.ll);
+    div.style.transformOrigin = '0 0'; div.style.transform = `translate(${t.x}px,${t.y}px) scale(${k})`;
+  });
+  lm.on('zoomend', () => { pin = null; sync(); requestAnimationFrame(() => { div.style.transform = ''; }); });
+  lm.on('move resize viewreset', () => { if (!pin) sync(); });
+  host.classList.add('mk-on'); sync();
   return mk;
 }
 let mkLoading = false;
@@ -359,6 +369,7 @@ function onPos(lat, lng, speed, acc, time, alt, vacc, simulated) {
   speeds.push(good ? v : 0); if (speeds.length > 5) speeds.shift();
   const med = [...speeds].sort((a, b) => a - b)[Math.floor(speeds.length / 2)];
   const mode = classify(med), M = MODES[mode];
+  if (sess) sess.mode = mode;
   if (sess && good) {
     if (lastFix) {
       const d = map.distance(lastFix.ll, ll), dt = (time - lastFix.t) / 1000;
@@ -1009,6 +1020,8 @@ $('bHome').onclick = () => {
   rtCache = null; save(); renderSettings(); drawRivals(); drawRoute(); toast(S.home ? 'Home zone set' : 'Home zone cleared');
 };
 let resetArm = 0;
+$('bHelp').onclick = () => { $('mSet').classList.remove('on'); openM('mHelp'); };
+$('bWxLegal').onclick = () => window.open('https://weatherkit.apple.com/legal-attribution.html', '_blank');
 const openLink = path => window.open(SV.url.replace(/\/$/, '') + path, '_blank');
 $('bPrivacy').onclick = () => openLink('/privacy'); $('bSupport').onclick = () => openLink('/support');
 let delArm = 0;
@@ -1291,7 +1304,7 @@ setInterval(() => { if (S.boost.x2 > Date.now() - 60000 || S.boost.mag > Date.no
 /* ---------------- tabs ---------------- */
 let cur = 'home';
 function show(v) {
-  cur = v;
+  cur = v; livePill();
   $$('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (v === 'map') setTimeout(() => { map.invalidateSize(); drawRivals(); drawTokens(); }, 50);
@@ -1301,6 +1314,15 @@ function show(v) {
   if (v === 'rank') renderRank();
 }
 $$('#tabs button').forEach(b => b.onclick = () => show(b.dataset.v));
+function livePill() {
+  const el = $('livePill'); if (!el) return;
+  el.hidden = !(sess && cur !== 'map');
+  if (el.hidden) return;
+  $('lpMode').textContent = (sess.mode && sess.mode !== 'Idle' ? sess.mode : 'Recording');
+  $('lpTxt').textContent = fmtTime((Date.now() - sess.t0) / 1000) + ' · ' + distTxt(sess.m);
+}
+setInterval(livePill, 1000);
+$('livePill').onclick = () => show('map');
 $$('[data-go]').forEach(a => a.onclick = () => show(a.dataset.go));
 function renderAll() { hud(); if (cur === 'home') renderHome(); if (cur === 'stats') renderStats(); if (cur === 'log') renderLog(); if (cur === 'rank') renderRank(); }
 
@@ -1788,7 +1810,7 @@ function showWeather() {
   const a = wxAdvice(WX);
   if (!WX || !a) { $('wxChip').style.display = 'none'; $('wxBox').innerHTML = ''; return; }
   $('wxChip').style.display = ''; $('wxChip').textContent = wxIcon(WX) + ' ' + tempTxt(WX.temp);
-  $('wxBox').innerHTML = `<div class="wxcard ${a.kind}" id="wxCard"><div class="wt"><small>${wxIcon(WX)}</small>${tempTxt(WX.temp)}</div><div class="grow"><b>${esc(a.title)}</b><small>${esc(a.text)}</small><small style="display:block;margin-top:3px">High ${tempTxt(WX.max)} · Low ${tempTxt(WX.min)} · ${WX.demo ? 'TEST weather, not real' : WX.src === 'apple' ? '<a href="https://weatherkit.apple.com/legal-attribution.html" target="_blank" style="color:inherit"> Weather</a>' : 'Open-Meteo'}${WX.demo ? '' : ' · now'}</small></div></div>`;
+  $('wxBox').innerHTML = `<div class="wxcard ${a.kind}" id="wxCard"><div class="wt"><small>${wxIcon(WX)}</small>${tempTxt(WX.temp)}</div><div class="grow"><b>${esc(a.title)}</b><small>${esc(a.text)}</small><small style="display:block;margin-top:3px">High ${tempTxt(WX.max)} · Low ${tempTxt(WX.min)} · ${WX.demo ? 'TEST weather, not real' : WX.src === 'apple' ? ' Weather' : 'Open-Meteo'}${WX.demo ? '' : ' · now'}</small></div></div>`;
   $('wxCard').onclick = () => { if (WX.demo) { const ks = Object.keys(WX_DEMO), i = (ks.indexOf(WX.demoK) + 1) % ks.length; setWx(ks[i]); WX.demoK = ks[i]; showWeather(); renderPlanCard(); } };
 }
 $('wxChip').onclick = () => { const a = wxAdvice(WX); if (a) toast(a.title); };
@@ -1836,9 +1858,9 @@ function openPlanSetup() {
   const p = S.plan || {};
   pDraft = {goal: p.goal || 'belly', sex: p.sex || 'm', act: p.act || 1.375, days: p.days || 4, min: p.min || 30, cuis: p.cuis || (myNat() === 'IN' ? 'Indian' : myNat() === 'MX' ? 'Mexican' : 'Any'), veg: !!p.veg};
   const metric = S.units === 'km';
-  $('pHtL').textContent = metric ? 'Height (cm)' : 'Height (inches)'; $('pWtL').textContent = metric ? 'Weight (kg)' : 'Weight (lb)';
-  $('pAge').value = p.age || ''; $('pHt').value = p.cm ? (metric ? Math.round(p.cm) : Math.round(p.cm / 2.54)) : ''; $('pWt').value = p.kg ? (metric ? +p.kg.toFixed(1) : Math.round(p.kg * 2.2046)) : '';
-  $('pHt').placeholder = metric ? '173' : '68'; $('pWt').placeholder = metric ? '80' : '176';
+  $('pHtL').textContent = metric ? 'Height (cm)' : 'Height (feet, inches)'; $('pHtIn').hidden = metric; $('pWtL').textContent = metric ? 'Weight (kg)' : 'Weight (lb)';
+  $('pAge').value = p.age || ''; $('pHt').value = p.cm ? (metric ? Math.round(p.cm) : Math.floor(Math.round(p.cm / 2.54) / 12)) : ''; $('pHtIn').value = p.cm && !metric ? Math.round(p.cm / 2.54) % 12 : ''; $('pWt').value = p.kg ? (metric ? +p.kg.toFixed(1) : Math.round(p.kg * 2.2046)) : '';
+  $('pHt').placeholder = metric ? '173' : 'ft'; $('pHtIn').placeholder = 'in'; $('pWt').placeholder = metric ? '80' : '176';
   $('pVeg').checked = pDraft.veg;
   syncPlanSeg(); openM('mPlanSet');
 }
@@ -1849,7 +1871,9 @@ $('pMake').onclick = () => {
   const metric = S.units === 'km', age = +$('pAge').value, ht = +$('pHt').value, wt = +$('pWt').value;
   if (!(age >= 13 && age <= 100)) { toast('Enter your age'); $('pAge').focus(); return; }
   if (age < 18) { toast('Plans are for adults. Ask a parent or coach for a plan that fits you.'); return; }
-  const cm = metric ? ht : ht * 2.54, kg = metric ? wt : wt / 2.2046;
+  // feet + inches; also accept 5.5 (decimal feet) or 68 (all inches) typed in the feet box
+  const inch = +$('pHtIn').value || 0, totIn = ht > 9 ? ht : ht * 12 + inch;
+  const cm = metric ? ht : totIn * 2.54, kg = metric ? wt : wt / 2.2046;
   if (!(cm >= 120 && cm <= 230)) { toast('Check your height'); $('pHt').focus(); return; }
   if (!(kg >= 35 && kg <= 300)) { toast('Check your weight'); $('pWt').focus(); return; }
   const prev = S.plan;
@@ -2147,6 +2171,11 @@ function nearbyThings(at) {
 }
 function openReport(at) {
   at = at || me || map.getCenter();
+  const real = realPos && Date.now() - realPos.t < 120000 ? realPos : null; // a live GPS fix from the last 2 minutes
+  if (!S.opts.test || NATIVE) {
+    if (!sess) { toast('Start a walk to report a spot. Reports only count when you’re there in person.'); return; }
+    if (!real || map.distance([real.lat, real.lng], at) > 150) { toast('Walk closer: you need to be within 150 m (500 ft) of the spot'); return; }
+  }
   rp = {what: null, why: null, photo: null, faces: 0, blurred: false, list: nearbyThings(at), at};
   rp.what = rp.list[0];
   $('rpNote').value = ''; $('rpPhoto').innerHTML = ''; $('rpConsent').checked = false; $('rpConsentRow').style.display = 'none'; $('rpDisclaimer').style.display = 'none';
@@ -2183,7 +2212,7 @@ $('rpSend').onclick = () => {
   const todayN = S.reports.filter(r => dayKey(new Date(r.t)) === dayKey()).length;
   if (todayN <= 3) { S.tokens += 5; addPts(5); }
   rtCache = null; S.rtGeo = null; save(); drawTokens(); drawRoute();
-  if (serverReady()) ensureAccount().then(okk => okk && api('/v1/report', {...rep2, photo: rp.photo}).then(() => { rep2.status = 'sent'; save(); }).catch(() => {}));
+  if (serverReady()) ensureAccount().then(okk => okk && serverSync(true).catch(() => {}).then(() => api('/v1/report', {...rep2, photo: rp.photo})).then(() => { rep2.status = 'sent'; save(); }).catch(() => {}));
   $('mReport').classList.remove('on'); buzz('MEDIUM');
   toast(todayN <= 3 ? 'Thanks! Spot hidden. +5 tokens now, +25 when confirmed' : 'Thanks! Spot hidden. (Daily report reward used up)');
 };
