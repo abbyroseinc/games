@@ -84,7 +84,8 @@ function botName(cc) {
 const CREWS = ['orange', 'red', 'blue'];
 
 /* ---------------- helpers ---------------- */
-const json = (code, body) => ({statusCode: code, headers: {'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type,authorization', 'access-control-allow-methods': 'GET,POST,OPTIONS'}, body: JSON.stringify(body)});
+// CORS headers come from the Function URL settings; adding them here too makes browsers reject the reply
+const json = (code, body) => ({statusCode: code, headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
 const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 const okCC = cc => /^[A-Z]{2}$/.test(cc || '') ? cc : 'US';
 const okCrew = c => CREWS.includes(c) ? c : 'orange';
