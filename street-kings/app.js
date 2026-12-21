@@ -142,17 +142,30 @@ function rivalOf(q, r) {
   return ['orange', 'red', 'blue'][Math.floor(hash(q, r, w, 12) * 3)];
 }
 function runRaids() {
-  const d = dayNum(); if (S.lastRaid === d) return; S.lastRaid = d;
-  const now = Date.now(); let lost = 0;
-  for (const [id, ts] of Object.entries(S.own)) {
-    if (now - ts < 3 * 864e5 || S.zl[id]) continue;
-    const [q, r] = id.split(',').map(Number);
-    if (hash(q, r, d, 9) < 0.035) { delete S.own[id]; lost++; }
+  // rivals attack some of your zones each day (8am to 8pm). Walk through an attacked zone to defend it; if you don't, it's lost at 8pm.
+  const d = dayNum(); S.attacks ||= {};
+  let lost = 0;
+  for (const [id, a] of Object.entries(S.attacks)) {
+    if (a.def) { if (Date.now() > a.end + 864e5) delete S.attacks[id]; continue; }
+    if (Date.now() >= a.end) { if (S.own[id]) { delete S.own[id]; lost++; } delete S.attacks[id]; }
   }
-  if (lost) setTimeout(() => toast(`Rivals took ${lost} of your zones. Take them back!`), 1800);
+  if (S.lastRaid !== d) {
+    S.lastRaid = d;
+    const end = new Date(); end.setHours(20, 0, 0, 0);
+    if (Date.now() < end.getTime()) {
+      const now = Date.now();
+      for (const [id, ts] of Object.entries(S.own)) {
+        if (now - ts < 3 * 864e5 || S.zl[id] || S.attacks[id]) continue;
+        const [q, r] = id.split(',').map(Number);
+        if (hash(q, r, d, 9) < 0.035) S.attacks[id] = {by: ['orange', 'red', 'blue'].filter(k => k !== S.team)[Math.floor(hash(q, r, d, 10) * 2)], start: now, end: end.getTime(), def: false};
+      }
+    }
+  }
+  if (lost) { setTimeout(() => toast(`Rivals took ${lost} of your zones. Take them back!`), 1800); redrawAllOwn(); }
   X.afterRaids && X.afterRaids(lost);
   save();
 }
+setInterval(() => { if (S.attacks && Object.values(S.attacks).some(a => !a.def && Date.now() >= a.end)) { runRaids(); X.drawAttacks && X.drawAttacks(); } }, 60000);
 function payDaily() {
   const d = dayNum(); if (S.lastPay === d) return;
   const first = !S.lastPay; S.lastPay = d;
@@ -324,17 +337,22 @@ function onPos(lat, lng, speed, acc, time, alt, vacc, simulated) {
     if (tooFast && !sess.fastWarned) { sess.fastWarned = true; toast('Too fast to count. Zones pause above 100 mph.'); }
     if (mode !== 'Idle' && !tooFast) {
       const id = hexId(ll);
-      if (S.own[id] && Date.now() - S.own[id] > 36e5) { S.own[id] = Date.now(); X.onDefend && X.onDefend(id); } // passing through your zone defends it from raids
+      if (S.own[id] && X.defend) X.defend(id);
+      if (S.own[id] && Date.now() - S.own[id] > 36e5) S.own[id] = Date.now();
+      if (X.leftZone) X.leftZone(id); // passing through your zone defends it from raids
       if (!S.own[id]) {
         const [q, r] = id.split(',').map(Number), was = rivalOf(q, r), stolen = was && was !== S.team;
+        const sg = stolen && X.siege ? X.siege(id, ll, mode, med, was) : 0;
+        if (sg !== false) {
         S.own[id] = Date.now(); drawOwn(id);
-        const p = (stolen ? 25 : 10) * M.mult * boostX();
+        const p = ((stolen ? 25 : 10) + (sg > 0 ? sg : 0)) * M.mult * boostX();
         if (sess.hexes.length < 400) sess.hexes.push(id);
         addPts(p); sess.zones++; sess.pts += p; today().zones++;
         if (stolen) { S.steals++; today().steals++; drawRivals(); }
         X.onClaim && X.onClaim(id, p);
         toast(stolen ? `Taken from ${TEAMS[was].name}! +${p}` : `Zone claimed +${p}`); buzz('LIGHT');
-      }
+        }
+      } else if (X.atZone) X.atZone(id, ll);
     }
     $('modeTxt').textContent = cheat.fake ? 'Fake GPS' : mode === 'Idle' ? 'Paused' : mode;
     $('modeSub').textContent = mode === 'Idle' ? 'Start moving to claim zones' : (S.units === 'mi' ? (med * 2.237).toFixed(1) + ' mph' : (med * 3.6).toFixed(1) + ' km/h') + ' · ' + M.mult + '× points';
@@ -1301,28 +1319,34 @@ function raidPlan(day) {
 const atRisk = () => Object.entries(S.own).filter(([id, ts]) => !S.zl[id] && Date.now() - ts > 2.5 * DAY).map(([id]) => id);
 async function scheduleRaidAlerts() {
   if (!NOTIF) return;
-  await NOTIF.cancel({notifications: [{id: 300}, {id: 301}]}).catch(() => {});
+  await NOTIF.cancel({notifications: [{id: 300}, {id: 301}, {id: 302}]}).catch(() => {});
   if (!S.opts.raids) return;
   const tom = raidPlan(dayNum() + 1), risk = atRisk(), crew = TEAMS[rivalCrews()[dayNum() % 2]].name, area = hereName();
   const n = [];
   if (tom.length) { const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(8, 5, 0, 0);
-    n.push({id: 300, title: `${crew} raided you`, body: `They took ${tom.length} of your zones${area !== 'Near you' ? ' in ' + area : ''} overnight. Take them back!`, schedule: {at: t}}); }
+    n.push({id: 300, title: `${crew} are attacking!`, body: `${tom.length} of your zones${area !== 'Near you' ? ' in ' + area : ''} are under attack. Walk through them before 8pm to defend.`, schedule: {at: t}}); }
+  const live = activeAttacks();
+  if (live.length) { const t = new Date(); t.setHours(17, 0, 0, 0); if (t > new Date())
+    n.push({id: 302, title: 'Zones still under attack', body: `${live.length} zone${live.length > 1 ? 's' : ''} will fall at 8pm unless you walk through. 3 hours left.`, schedule: {at: t}}); }
   if (risk.length) { const t = new Date(); t.setHours(18, 40, 0, 0); if (t > new Date())
     n.push({id: 301, title: 'Your zones are exposed', body: `${risk.length} zones haven't been visited in days. Walk through them or add a shield before rivals strike tonight.`, schedule: {at: t}}); }
   if (n.length) NOTIF.schedule({notifications: n}).catch(() => {});
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { scheduleRaidAlerts(); pushWidget(); } });
 function raidHTML() {
+  const at = activeAttacks();
+  if (at.length) { const end = Math.min(...at.map(([, a]) => a.end)), crew = TEAMS[at[0][1].by];
+    return `<div class="raid"><span class="ri">${ic('swords')}</span><div class="grow"><b>${at.length} zone${at.length > 1 ? 's' : ''} under attack!</b><small>${esc(crew.name)} want them. Walk through to defend before 8pm (${fmtLeft(end - Date.now())} left) or they're gone.</small></div><button class="btn small" id="raidShow">Show</button></div>`; }
   const risk = atRisk();
   if (!risk.length) return '';
   return `<div class="raid"><span class="ri">${ic('shield')}</span><div class="grow"><b>${risk.length} zone${risk.length > 1 ? 's' : ''} at risk</b><small>Not visited in days. Walk through them or add a shield.</small></div><button class="btn small" id="raidShow">Show</button></div>`;
 }
 function showRisk() {
-  const ids = atRisk(); if (!ids.length) return;
+  const at = activeAttacks().map(([id]) => id), ids = at.length ? at : atRisk(); if (!ids.length) return;
   show('map');
   const pts = ids.flatMap(id => { const [q, r] = id.split(',').map(Number); return hexPoly(q, r); });
   setTimeout(() => { follow = false; map.fitBounds(L.latLngBounds(pts).pad(.2)); }, 150);
-  toast('Zones at risk are your oldest ones. Pass through to defend them.');
+  toast(at.length ? 'Flashing zones are under attack. Walk through them to defend.' : 'Zones at risk are your oldest ones. Pass through to defend them.');
 }
 
 /* ================= weekend crew war ================= */
@@ -1622,7 +1646,8 @@ $('restoreIn').onchange = async () => {
 /* ================= home + settings ================= */
 X.home = () => {
   settleChallenges(); settleWar();
-  showWeather(); renderPlanCard(); loadWeather();
+  if (S.attacks && Object.values(S.attacks).some(a => !a.def && Date.now() >= a.end)) runRaids();
+  showWeather(); renderPlanCard(); loadWeather(); X.drawAttacks();
   $('raidBox').innerHTML = raidHTML(); if ($('raidShow')) $('raidShow').onclick = showRisk;
   $('warCard').innerHTML = warCardHTML(); $('warCard').onclick = openWar;
   $('seasonCard').innerHTML = seasonCardHTML(); $('seasonCard').onclick = openSeason;
@@ -1649,10 +1674,10 @@ $('bPro').onclick = () => { $('mSet').classList.remove('on'); openPro('settings'
 
 // badges for the new modes
 const _badges = badgeList;
-badgeList = function () { return _badges().concat([['swords', 'War winner', S.stats.wars >= 1], ['trophy', 'Duelist', S.stats.wins >= 3], ['calendar', 'Season tier 10', (S.season.got || []).includes(10)], ['crown', 'Pro', !!S.pro]]); };
+badgeList = function () { return _badges().concat([['swords', 'War winner', S.stats.wars >= 1], ['trophy', 'Duelist', S.stats.wins >= 3], ['calendar', 'Season tier 10', (S.season.got || []).includes(10)], ['crown', 'Pro', !!S.pro], ['shield', 'Defender', (S.stats.defended || 0) >= 3]]); };
 
 X.boot = () => loadPro().then(() => { if (cur === 'home') renderHome(); });
-window.__sk.X = X; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
+window.__sk.X = X; window.__sk.rivalOf = rivalOf; window.__sk.hexId = hexId; window.__sk.hexCenter = hexCenter; window.__sk.startSession = startSession; window.__sk.stopSession = stopSession; window.__sk.runRaids = runRaids; window.__sk.siegeState = siegeState; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
 
 /* ===================== weather (free Open-Meteo, no key) ===================== */
 let WX = null; // {t, temp, feels, code, rain, uv, max, min, pop, wind}
@@ -1880,6 +1905,76 @@ function checkin() {
   else msg = ch < 0 ? 'Nice, right on track. Same plan this week.' : 'Weight goes up and down day to day. Stick with it this week.';
   S.tokens += 50; save(); toast('+50 tokens for checking in'); setTimeout(() => alert(msg), 300); renderHome();
 }
+
+/* ===================== taking rival zones: HP + finishing task ===================== */
+// Empty zones are claimed instantly. A rival crew's zone has HP: stay inside to wear it down, then finish a quick task to take it.
+const ZONE_LV = id => { const [q, r] = id.split(',').map(Number), h = hash(q, r, weekNum(), 31); return h < 0.05 ? 3 : h < 0.25 ? 2 : 1; };
+const LV_NAME = ['', 'Zone', 'Walled zone', 'Castle'], LV_HP = [0, 100, 200, 350];
+const DMG = {Walking: 1, Running: 1.2, Cycling: .8, Driving: .35, Idle: .5}; // HP per second inside the zone
+const fast = () => S.opts.test ? 10 : 1; // test mode runs 10x faster
+let siegeLayer = L.layerGroup().addTo(map), siegeId = null;
+function siegeState(id) {
+  S.siege ||= {}; const now = Date.now(); let z = S.siege[id];
+  const max = LV_HP[ZONE_LV(id)];
+  if (!z || now - z.t > 864e5) z = S.siege[id] = {hp: max, max, t: now, last: 0, task: null};
+  if (z.last && now - z.last > 30000 && z.hp > 0) z.hp = Math.min(max, z.hp + (now - z.last) / 6e4 * 5); // heals 5 HP a minute while you're away
+  return z;
+}
+X.siege = (id, ll, mode, v, crew) => {
+  const z = siegeState(id), now = Date.now(), dt = z.last ? Math.min(5, (now - z.last) / 1000) : 0;
+  z.last = now; z.t = now; siegeId = id;
+  if (z.hp > 0) {
+    z.hp = Math.max(0, z.hp - dt * (DMG[mode] || 1) * fast());
+    if (z.hp === 0) { startTask(id, mode); buzz('HEAVY'); toast('Zone weakened! Finish it off'); }
+    renderSiege(id, z, crew); save(); return false;
+  }
+  if (!z.task) startTask(id, mode);
+  const t = z.task;
+  if (now > t.end) { z.hp = Math.round(z.max * .4); z.task = null; siegeLayer.clearLayers(); toast('Too slow! The zone got some strength back'); renderSiege(id, z, crew); save(); return false; }
+  if (t.kind === 'hold') t.prog += dt * fast();
+  if (t.kind === 'jog') t.prog = v >= 2.4 ? t.prog + dt * fast() : Math.max(0, t.prog - dt);
+  if (t.kind === 'flags') t.flags.forEach((f, i) => { if (!t.got.includes(i) && map.distance(ll, L.latLng(f[0], f[1])) < 8) { t.got.push(i); buzz('MEDIUM'); toast(`Flag ${t.got.length}/3`); drawFlags(t); } });
+  const done = t.kind === 'flags' ? t.got.length >= 3 : t.prog >= t.need;
+  if (done) { delete S.siege[id]; siegeLayer.clearLayers(); siegeId = null; $('siegeBox').innerHTML = ''; buzz('HEAVY'); save(); return 15; } // +15 bonus points for the capture
+  renderSiege(id, z, crew); save(); return false;
+};
+function startTask(id, mode) {
+  const z = S.siege[id], [q, r] = id.split(',').map(Number), now = Date.now();
+  // jogging only makes sense on foot; drivers and riders always get a safe task
+  const kinds = mode === 'Walking' || mode === 'Running' ? ['flags', 'hold', 'jog'] : mode === 'Cycling' ? ['flags', 'hold'] : ['hold'];
+  const kind = kinds[Math.floor(hash(q, r, dayNum(), 33) * kinds.length)];
+  const t = {kind, start: now, end: now + 180000 / (S.opts.test ? 3 : 1), prog: 0, need: kind === 'hold' ? 60 : 20, got: [], flags: []};
+  if (kind === 'flags') { const c = hexCenter(q, r), poly = hexPoly(q, r); [0, 2, 4].forEach(k => { const p = poly[k]; t.flags.push([c.lat + (p.lat - c.lat) * .85, c.lng + (p.lng - c.lng) * .85]); }); }
+  z.task = t; drawFlags(t);
+}
+function drawFlags(t) {
+  siegeLayer.clearLayers();
+  if (t.kind !== 'flags') return;
+  t.flags.forEach((f, i) => L.marker(f, {icon: L.divIcon({className: '', html: `<div class="flag-ico${t.got.includes(i) ? ' got' : ''}"><b>${t.got.includes(i) ? '✓' : '⚑'}</b></div>`, iconSize: [30, 30], iconAnchor: [15, 30]}), zIndexOffset: 900, interactive: false}).addTo(siegeLayer));
+}
+function renderSiege(id, z, crew) {
+  const t = TEAMS[crew] || TEAMS.red, lv = LV_NAME[ZONE_LV(id)];
+  if (z.hp > 0) {
+    $('siegeBox').innerHTML = `<div class="st"><span>⚔️ Attacking ${esc(t.name)} ${lv.toLowerCase()}</span><small>${Math.ceil(z.hp)}/${z.max} HP</small></div><div class="hp"><i style="width:${z.hp / z.max * 100}%;background:${t.col}"></i></div><div class="tip">Stay inside the zone to wear it down. Walking hits harder than driving.</div>`;
+    return;
+  }
+  const k = z.task, left = Math.max(0, Math.ceil((k.end - Date.now()) / 1000)), mm = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  const txt = k.kind === 'flags' ? `Grab the 3 flags in this zone (${k.got.length}/3)` : k.kind === 'hold' ? `Hold the zone: stay inside ${Math.max(0, Math.ceil(k.need - k.prog))}s more` : `Jog for ${Math.max(0, Math.ceil(k.need - k.prog))}s more inside the zone`;
+  const pct = k.kind === 'flags' ? k.got.length / 3 : k.prog / k.need;
+  $('siegeBox').innerHTML = `<div class="st"><span>🏁 Finish it: ${esc(txt)}</span><small>${mm}</small></div><div class="hp"><i style="width:${pct * 100}%;background:#22b573"></i></div>`;
+}
+X.leftZone = (id) => { if (siegeId && id !== siegeId) { const z = S.siege && S.siege[siegeId]; if (!z || !z.task || z.task.kind !== 'flags') { siegeId = null; $('siegeBox').innerHTML = ''; if (!z || !z.task) siegeLayer.clearLayers(); } } };
+
+/* ===================== defending your zones ===================== */
+let atkLayer = L.layerGroup().addTo(map);
+const activeAttacks = () => Object.entries(S.attacks || {}).filter(([id, a]) => !a.def && Date.now() < a.end && S.own[id]);
+X.drawAttacks = () => { atkLayer.clearLayers(); activeAttacks().forEach(([id, a]) => { const [q, r] = id.split(',').map(Number); L.polygon(hexPoly(q, r), {renderer: svgR, color: TEAMS[a.by].col, weight: 4, fill: false, dashArray: '6 6', className: 'under-attack', interactive: false}).addTo(atkLayer); }); };
+X.defend = (id) => {
+  const a = S.attacks && S.attacks[id];
+  if (!a || a.def || Date.now() >= a.end) return;
+  a.def = true; S.tokens += 20; S.stats.defended = (S.stats.defended || 0) + 1; addPts(20);
+  toast(`Defended! ${TEAMS[a.by].name} backed off. +20 tokens`); buzz('HEAVY'); save(); X.drawAttacks();
+};
 
 async function boot() {
   let st = null;
