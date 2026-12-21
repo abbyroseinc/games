@@ -4,7 +4,7 @@ set -euo pipefail
 REGION=${AWS_REGION:-us-east-1}
 ACC=$(aws sts get-caller-identity --query Account --output text)
 TABLE=walkwars; BUCKET=walkwars-reports-$ACC-$REGION; FN=walkwars-api; ROLE=walkwars-api-role
-SRC=https://raw.githubusercontent.com/abbyroseinc/games/main/walkwars-api
+SRC=https://raw.githubusercontent.com/abbyroseinc/games/${REF:-main}/walkwars-api
 WORK=$(mktemp -d); cd "$WORK"
 curl -fsSL "$SRC/index.mjs?t=$(date +%s)" -o index.mjs
 echo "== Region $REGION, account $ACC"
