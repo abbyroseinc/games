@@ -1,4 +1,4 @@
-/* WalkWars — own your city by moving through it.
+/* Stepzone — own your city by moving through it.
    Runs inside the iOS app (Capacitor) and in a normal browser (test mode). */
 (() => {
 'use strict';
@@ -10,7 +10,7 @@ const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
 const P = NATIVE ? (CAP.Plugins || {}) : {};
 const SK = P.SKNative, PREFS = P.Preferences, HAPT = P.Haptics, NOTIF = P.LocalNotifications;
 const X = {}; // feature hooks
-const SV = {on: false, zones: {}, tiles: {}, lb: {}, url: 'https://uolze4lurtsb2ef2mejattpeka0uwdbk.lambda-url.us-east-1.on.aws/'}; // the WalkWars server
+const SV = {on: false, zones: {}, tiles: {}, lb: {}, url: 'https://uolze4lurtsb2ef2mejattpeka0uwdbk.lambda-url.us-east-1.on.aws/'}; // the Stepzone server
 const ic = (name, style = '') => `<svg class="i"${style ? ` style="${style}"` : ''}><use href="#i-${name}"/></svg>`;
 
 /* ---------------- crews + AI rivals ---------------- */
@@ -1002,7 +1002,7 @@ $('sRemind').onchange = async () => {
   if (!S.opts.remind) return;
   const perm = await NOTIF.requestPermissions().catch(() => ({}));
   if (perm.display !== 'granted') { S.opts.remind = false; $('sRemind').checked = false; save(); toast('Notifications are off in Settings'); return; }
-  await NOTIF.schedule({notifications: ids.map((id, i) => ({id, title: 'Water break', body: 'Time for a glass of water. Log it in WalkWars.', schedule: {on: {hour: 9 + i * 2, minute: 0}, allowWhileIdle: true}}))}).catch(() => {});
+  await NOTIF.schedule({notifications: ids.map((id, i) => ({id, title: 'Water break', body: 'Time for a glass of water. Log it in Stepzone.', schedule: {on: {hour: 9 + i * 2, minute: 0}, allowWhileIdle: true}}))}).catch(() => {});
   toast('Water reminders on');
 };
 $('sDaily').onchange = async () => {
@@ -1223,7 +1223,7 @@ async function renderCard(s, withMap) {
   const g = c.createLinearGradient(0, 0, 0, Hh); g.addColorStop(0, '#ff9a5c'); g.addColorStop(1, '#f2692a'); c.fillStyle = g; c.fillRect(0, 0, W, Hh);
   c.fillStyle = 'rgba(255,255,255,.07)';
   for (let y = 0; y < Hh; y += 90) for (let x = (y / 90 % 2) * 52; x < W; x += 104) { c.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i + Math.PI / 6; c[i ? 'lineTo' : 'moveTo'](x + 46 * Math.cos(a), y + 46 * Math.sin(a)); } c.closePath(); c.fill(); }
-  c.fillStyle = '#fff'; c.font = `900 54px ${F}`; c.fillText('WALKWARS', 80, 170);
+  c.fillStyle = '#fff'; c.font = `900 54px ${F}`; c.fillText('STEPZONE', 80, 170);
   c.font = `600 36px ${F}`; c.globalAlpha = .85; c.fillText(new Date(s.t).toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric'}), 80, 225); c.globalAlpha = 1;
   const route = (s.route || []).map(p => L.latLng(p[0], p[1])), hx = (s.hexes || []).map(id => id.split(',').map(Number));
   const corners = []; hx.forEach(([q, r]) => hexPoly(q, r).forEach(p => corners.push(p)));
@@ -1251,8 +1251,8 @@ async function shareCard(s) {
   try { url = await renderCard(s, true); } catch (e) { url = await renderCard(s, false); } // map tiles blocked: route-only card
   if (NATIVE && P.Filesystem && P.Share) {
     try {
-      const f = await P.Filesystem.writeFile({path: 'walkwars-share.png', data: url.split(',')[1], directory: 'CACHE'});
-      await P.Share.share({title: 'My WalkWars session', files: [f.uri]}); return;
+      const f = await P.Filesystem.writeFile({path: 'stepzone-share.png', data: url.split(',')[1], directory: 'CACHE'});
+      await P.Share.share({title: 'My Stepzone session', files: [f.uri]}); return;
     } catch (e) { if (String(e && e.message || e).toLowerCase().includes('cancel')) return; }
   }
   $('shareImg').src = url; openM('mShare');
@@ -1348,7 +1348,7 @@ function boot2() {
   startGPS(); refreshHealth(); hud(); renderHome(); X.boot();
 }
 /* ===================== features ===================== */
-/* WalkWars: raids, challenges, crew wars, seasons, street routes, photo calories, Pro, widget, backup.
+/* Stepzone: raids, challenges, crew wars, seasons, street routes, photo calories, Pro, widget, backup.
    Loaded after app.js and shares its globals. */
 const API = {
   foodPhoto: '',   // AWS Lambda URL for photo calories (see aws/food-photo). Empty until the server is live.
@@ -1587,8 +1587,8 @@ function openChal() {
 }
 async function inviteFriend() {
   const code = (S.name || 'KING').replace(/[^a-z]/gi, '').slice(0, 5).toUpperCase() + Math.floor(1000 + hash(S.xp % 97, 3, 7) * 8999);
-  const text = `Join my crew on WalkWars! Walk, run or cycle to claim your streets. My friend code: ${code}`;
-  if (NATIVE && P.Share) { P.Share.share({title: 'WalkWars', text}).catch(() => {}); return; }
+  const text = `Join my crew on Stepzone! Walk, run or cycle to claim your streets. My friend code: ${code}`;
+  if (NATIVE && P.Share) { P.Share.share({title: 'Stepzone', text}).catch(() => {}); return; }
   try { await navigator.clipboard.writeText(text); toast('Invite copied. Friends join when online play launches'); } catch (e) { toast('Your friend code: ' + code); }
 }
 
@@ -1634,7 +1634,7 @@ $('fPhotoIn').onchange = async () => {
     }
   } catch (e) { res = null; }
   if (!res || !res.items) {
-    $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>Photo calories aren't live yet</b><small class="note">They switch on when the WalkWars server goes live. For now, search or type the food.</small></div>`;
+    $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>Photo calories aren't live yet</b><small class="note">They switch on when the Stepzone server goes live. For now, search or type the food.</small></div>`;
     return;
   }
   if (!res.items.length) { $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>No food found in that photo</b><small class="note">Try again closer, or search instead.</small></div>`; return; }
@@ -1648,7 +1648,7 @@ function shrink(file, max) {
   return new Promise(res => { const img = new Image(); img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', .8)); URL.revokeObjectURL(img.src); }; img.src = URL.createObjectURL(file); });
 }
 
-/* ================= WalkWars Pro ================= */
+/* ================= Stepzone Pro ================= */
 let proPlans = [{id: 'com.clinkgame.streetkings.pro.yearly', price: '$29.99', per: 'year', trial: '1 week'}, {id: 'com.clinkgame.streetkings.pro.monthly', price: '$3.99', per: 'month', trial: ''}], proSel = 0;
 async function loadPro() {
   if (!(NATIVE && P.SKNative && P.SKNative.proStatus)) return;
@@ -1658,12 +1658,12 @@ async function loadPro() {
 }
 function setPro(on, quiet) {
   const was = !!S.pro; S.pro = !!on; save();
-  if (S.pro && !was) { checkProTiers(); if (!quiet) { toast('Welcome to WalkWars Pro 👑'); buzz('HEAVY'); } }
+  if (S.pro && !was) { checkProTiers(); if (!quiet) { toast('Welcome to Stepzone Pro 👑'); buzz('HEAVY'); } }
   if (cur === 'home') renderHome();
 }
 function openPro(from) {
   const perks = [['sparkle', 'Pro skins', 'Crown, hero cape, rainbow trail and gold-edged zones.'], ['sparkle', 'Every trail colour', 'All shop trails free, plus the Pro season trails.'], ['bolt', 'Free boost every day', 'Double points for 30 minutes, once a day.'], ['crown', 'Pro crown', 'A crown next to your name on every leaderboard.']];
-  $('proBody').innerHTML = S.pro ? `<p class="note" style="margin-top:0">You're Pro. Thanks for backing WalkWars!</p>${perks.map(([i, b, s2]) => `<div class="perk"><span class="pi">${ic(i)}</span><div><b>${b}</b><small>${s2}</small></div></div>`).join('')}<button class="btn ghost wide" id="proManage" style="margin-top:10px">Manage subscription</button>`
+  $('proBody').innerHTML = S.pro ? `<p class="note" style="margin-top:0">You're Pro. Thanks for backing Stepzone!</p>${perks.map(([i, b, s2]) => `<div class="perk"><span class="pi">${ic(i)}</span><div><b>${b}</b><small>${s2}</small></div></div>`).join('')}<button class="btn ghost wide" id="proManage" style="margin-top:10px">Manage subscription</button>`
     : `<p class="note" style="margin-top:0">Everything you use today stays free. No ads, ever. Pro adds:</p>
     ${perks.map(([i, b, s2]) => `<div class="perk"><span class="pi">${ic(i)}</span><div><b>${b}</b><small>${s2}</small></div></div>`).join('')}
     ${proPlans.map((p, i) => `<div class="plan${i === proSel ? ' on' : ''}" data-p="${i}"><div><b>${p.per === 'year' ? 'Yearly' : 'Monthly'} ${p.per === 'year' ? '<span class="tag">SAVE 37%</span>' : ''}</b><small>${p.trial ? p.trial + ' free, then ' : ''}${p.price} a ${p.per}</small></div><span class="pr">${p.price}</span></div>`).join('')}
@@ -1694,7 +1694,7 @@ function proCardHTML() {
     const today2 = dayNum(), used = S.proBoost === today2;
     return used ? '' : `<div class="procard" id="proBoostBtn">${ic('bolt')}<div class="grow"><b>Your free Pro boost</b><small>Double points for 30 minutes. Tap to use it now.</small></div></div>`;
   }
-  return `<div class="procard" id="proOpen">${ic('crown')}<div class="grow"><b>WalkWars Pro</b><small>Pro skins, all trails, a free boost daily.${proPlans[0].trial ? ' First week free.' : ''}</small></div></div>`;
+  return `<div class="procard" id="proOpen">${ic('crown')}<div class="grow"><b>Stepzone Pro</b><small>Pro skins, all trails, a free boost daily.${proPlans[0].trial ? ' First week free.' : ''}</small></div></div>`;
 }
 
 /* ================= Home Screen widget ================= */
@@ -1707,10 +1707,10 @@ function pushWidget() {
 
 /* ================= backup (keeps your data safe when you change phones) ================= */
 $('bBackup').onclick = async () => {
-  const txt = JSON.stringify({app: 'walkwars', v: 1, at: new Date().toISOString(), data: S});
-  const name = 'walkwars-backup-' + dayKey() + '.json';
+  const txt = JSON.stringify({app: 'stepzone', v: 1, at: new Date().toISOString(), data: S});
+  const name = 'stepzone-backup-' + dayKey() + '.json';
   if (NATIVE && P.Filesystem && P.Share) {
-    try { const f = await P.Filesystem.writeFile({path: name, data: btoa(unescape(encodeURIComponent(txt))), directory: 'CACHE'}); await P.Share.share({title: 'WalkWars backup', files: [f.uri]}); return; } catch (e) { if (String(e && e.message || e).toLowerCase().includes('cancel')) return; }
+    try { const f = await P.Filesystem.writeFile({path: name, data: btoa(unescape(encodeURIComponent(txt))), directory: 'CACHE'}); await P.Share.share({title: 'Stepzone backup', files: [f.uri]}); return; } catch (e) { if (String(e && e.message || e).toLowerCase().includes('cancel')) return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], {type: 'application/json'})); a.download = name; a.click(); toast('Backup saved');
 };
@@ -1719,10 +1719,10 @@ $('restoreIn').onchange = async () => {
   const f = $('restoreIn').files[0]; if (!f) return;
   try {
     const j = JSON.parse(await f.text());
-    if (!['walkwars', 'street-kings'].includes(j.app) || !j.data || !j.data.own) throw 0;
+    if (!['stepzone', 'walkwars', 'street-kings'].includes(j.app) || !j.data || !j.data.own) throw 0;
     if (!confirm(`Restore the backup from ${new Date(j.at).toLocaleDateString()}? This replaces what's on this phone.`)) return;
     Object.keys(S).forEach(k => delete S[k]); Object.assign(S, j.data); save(); setTimeout(() => location.reload(), 400);
-  } catch (e) { toast('That file isn’t a WalkWars backup'); }
+  } catch (e) { toast('That file isn’t a Stepzone backup'); }
 };
 
 /* ================= home + settings ================= */
@@ -1901,7 +1901,7 @@ function weekPlan(p = S.plan) {
     if (p.days <= 3 && k === 1) type = 'strength';
     if (last) type = 'walk';
     const min = last ? Math.round(p.min * 1.5) : p.min;
-    out.push(type === 'walk' ? {type, title: last ? 'Long ' + walkName.toLowerCase() : walkName, sub: `${min} min as a WalkWars session${p.goal === 'stamina' ? ' · 2 min jog, 2 min walk' : ''}`, min}
+    out.push(type === 'walk' ? {type, title: last ? 'Long ' + walkName.toLowerCase() : walkName, sub: `${min} min as a Stepzone session${p.goal === 'stamina' ? ' · 2 min jog, 2 min walk' : ''}`, min}
       : {type, title: type === 'core' ? 'Core + strength' : 'Full-body strength', sub: `${Math.round(p.min * .7)} min at home, no equipment, then a 10 min walk`, min: Math.round(p.min * .7)});
     k++;
   }
@@ -2217,7 +2217,7 @@ $('rpSend').onclick = () => {
   toast(todayN <= 3 ? 'Thanks! Spot hidden. +5 tokens now, +25 when confirmed' : 'Thanks! Spot hidden. (Daily report reward used up)');
 };
 
-/* ===================== the WalkWars server: accounts, shared zones, computer players, leaderboards ===================== */
+/* ===================== the Stepzone server: accounts, shared zones, computer players, leaderboards ===================== */
 const serverReady = () => SV.url && !SV.url.includes('SERVER_URL_HERE');
 async function api(path, body, method) {
   const ctl = new AbortController(); setTimeout(() => ctl.abort(), 9000);

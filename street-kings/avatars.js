@@ -1,4 +1,4 @@
-/* WalkWars avatars: original flat-style characters drawn in SVG.
+/* Stepzone avatars: original flat-style characters drawn in SVG.
    An avatar is {s: skin, h: hair style, c: hair colour, hat, top, x: extra}. Items are skins: some free,
    some earned with tokens or season tiers, some Pro, some in paid packs. */
 (function () {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#f3f3f1">
-<title>WalkWars</title>
+<title>Stepzone</title>
 <link rel="stylesheet" href="lib/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -231,7 +231,7 @@
   <div class="toggle"><span>Keep screen on during sessions</span><label class="sw"><input type="checkbox" id="sAwake"><span></span></label></div>
   <div class="toggle"><span>Parks at night<small>Let night routes go through parks with unknown lighting</small></span><label class="sw"><input type="checkbox" id="sNightParks"><span></span></label></div>
   <div class="toggle"><span>Raid alerts<small>Tell me when rivals take or threaten my zones</small></span><label class="sw"><input type="checkbox" id="sRaid"><span></span></label></div>
-  <div class="toggle"><span>WalkWars Pro<small id="proNote">Pro skins, all trails, daily boost</small></span><button class="btn small" id="bPro">See Pro</button></div>
+  <div class="toggle"><span>Stepzone Pro<small id="proNote">Pro skins, all trails, daily boost</small></span><button class="btn small" id="bPro">See Pro</button></div>
   <div class="toggle"><span>Back up my data<small>Save a file you can restore on any phone</small></span><span style="display:flex;gap:6px"><button class="btn ghost small" id="bBackup">Save</button><button class="btn ghost small" id="bRestore">Restore</button></span><input type="file" id="restoreIn" accept="application/json,.json" hidden></div>
   <div class="toggle"><span>Practice mode<small>Tap the map or use Bot to move. Nothing counts on leaderboards and practice zones are removed when you switch it off</small></span><label class="sw"><input type="checkbox" id="sTest"><span></span></label></div>
   <div class="toggle"><span>Home privacy zone<small id="homeNote">Off</small></span><button class="btn ghost small" id="bHome"><span id="bHomeTxt">Set here</span></button></div>
@@ -240,7 +240,7 @@
   <div class="toggle"><span>Weather data<small>Apple Weather and other sources</small></span><button class="btn ghost small" id="bWxLegal">Sources</button></div>
   <div class="toggle"><span>Privacy &amp; support<small>What we collect and how to reach us</small></span><span style="display:flex;gap:6px"><button class="btn ghost small" id="bPrivacy">Privacy</button><button class="btn ghost small" id="bSupport">Help</button></span></div>
   <div class="toggle"><span>Delete my account<small>Removes your profile, zones and leaderboard entry from our server, and all data on this phone. Can’t be undone. Subscriptions are managed by Apple.</small></span><button class="btn ghost small danger" id="bDelAcct">Delete</button></div>
-  <p class="note" style="margin-top:12px">Map data © OpenStreetMap contributors © CARTO · Imagery © Esri. Your data stays on this iPhone.</p>
+  <p class="note" style="margin-top:12px">Maps by Apple Maps and © OpenStreetMap contributors · Imagery © Esri. Your full routes stay on this iPhone.</p>
 </div></div>
 <div class="modal" id="mFood"><div class="sheet tall"><div class="grab"></div>
   <h2>Add food <button data-close aria-label="Close">×</button></h2>
@@ -282,7 +282,7 @@
   <div id="warBody"></div>
 </div></div>
 <div class="modal" id="mPro"><div class="sheet tall"><div class="grab"></div>
-  <h2>WalkWars Pro <button data-close aria-label="Close">×</button></h2>
+  <h2>Stepzone Pro <button data-close aria-label="Close">×</button></h2>
   <div id="proBody"></div>
 </div></div>
 <div class="modal" id="mPlanSet"><div class="sheet tall"><div class="grab"></div>
@@ -308,7 +308,7 @@
 </div></div>
 <div class="modal" id="mReport"><div class="sheet tall"><div class="grab"></div>
   <h2>Report a spot <button data-close aria-label="Close">×</button></h2>
-  <p class="note" style="margin-top:0">Help keep WalkWars safe and the map right. The spot is hidden for you straight away and checked by our team.</p>
+  <p class="note" style="margin-top:0">Help keep Stepzone safe and the map right. The spot is hidden for you straight away and checked by our team.</p>
   <div class="field"><label>Which spot?</label><div class="list" id="rpWhat"></div></div>
   <div class="field"><label>What's wrong?</label><div class="seg box wrap" id="rpWhy">
     <button data-v="road">Unsafe road</button><button data-v="private">Private property</button><button data-v="closed">Closed or locked</button>
@@ -319,7 +319,7 @@
     <input type="file" id="rpPhotoIn" accept="image/*" capture="environment" hidden>
     <div id="rpPhoto"></div></div>
   <label class="consent" id="rpConsentRow" style="display:none"><input type="checkbox" id="rpConsent"><span>I photographed the spot only, not people, and stayed on public ground.</span></label>
-  <p class="fine" id="rpDisclaimer" style="display:none">Photograph the spot only, not people or their homes. Don't go onto private property to take a photo. You are responsible for the photos you take and upload; WalkWars isn't responsible for photos users take of private property or people. Faces are blurred on your phone and hidden location details are removed from the photo before it's sent. Photos are used only to review your report and are deleted after review.</p>
+  <p class="fine" id="rpDisclaimer" style="display:none">Photograph the spot only, not people or their homes. Don't go onto private property to take a photo. You are responsible for the photos you take and upload; Stepzone isn't responsible for photos users take of private property or people. Faces are blurred on your phone and hidden location details are removed from the photo before it's sent. Photos are used only to review your report and are deleted after review.</p>
   <button class="btn wide" id="rpSend" style="margin-top:10px">Send report</button>
   <p class="fine">+5 tokens now (up to 3 reports a day) and +25 more when we confirm it.</p>
 </div></div>
