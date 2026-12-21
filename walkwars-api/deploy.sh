@@ -14,7 +14,7 @@ if ! aws dynamodb describe-table --table-name $TABLE >/dev/null 2>&1; then
   aws dynamodb create-table --table-name $TABLE --billing-mode PAY_PER_REQUEST \
     --attribute-definitions AttributeName=pk,AttributeType=S AttributeName=sk,AttributeType=S AttributeName=g1pk,AttributeType=S AttributeName=g1sk,AttributeType=N AttributeName=g2pk,AttributeType=S AttributeName=g2sk,AttributeType=N \
     --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE \
-    --global-secondary-indexes '[{"IndexName":"g1","KeySchema":[{"AttributeName":"g1pk","KeyType":"HASH"},{"AttributeName":"g1sk","KeyType":"RANGE"}],"Projection":{"ProjectionType":"ALL"}},{"IndexName":"g2","KeySchema":[{"AttributeName":"g2pk","KeyType":"HASH"},{"AttributeName":"g2sk","KeyType":"RANGE"}],"Projection":{"ProjectionType":"ALL"}}]' >/dev/null
+    --global-secondary-indexes '[{"IndexName":"g1i","KeySchema":[{"AttributeName":"g1pk","KeyType":"HASH"},{"AttributeName":"g1sk","KeyType":"RANGE"}],"Projection":{"ProjectionType":"ALL"}},{"IndexName":"g2i","KeySchema":[{"AttributeName":"g2pk","KeyType":"HASH"},{"AttributeName":"g2sk","KeyType":"RANGE"}],"Projection":{"ProjectionType":"ALL"}}]' >/dev/null
   aws dynamodb wait table-exists --table-name $TABLE
 fi
 

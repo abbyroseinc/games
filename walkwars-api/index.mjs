@@ -33,10 +33,10 @@ async function useDynamo() {
     async put(item) { await c.send(new PutCommand({TableName: TABLE, Item: item})); },
     async del(pk, sk) { await c.send(new DeleteCommand({TableName: TABLE, Key: {pk, sk}})); },
     async query(pk, prefix = '') { return pages({TableName: TABLE, KeyConditionExpression: prefix ? 'pk = :p AND begins_with(sk, :s)' : 'pk = :p', ExpressionAttributeValues: prefix ? {':p': pk, ':s': prefix} : {':p': pk}}); },
-    async top(index, key, limit) { const f = index === 'g1' ? 'g1pk' : 'g2pk'; return (await c.send(new QueryCommand({TableName: TABLE, IndexName: index, KeyConditionExpression: `${f} = :k`, ExpressionAttributeValues: {':k': key}, ScanIndexForward: false, Limit: limit}))).Items || []; },
+    async top(index, key, limit) { const f = index === 'g1' ? 'g1pk' : 'g2pk'; return (await c.send(new QueryCommand({TableName: TABLE, IndexName: index + 'i', KeyConditionExpression: `${f} = :k`, ExpressionAttributeValues: {':k': key}, ScanIndexForward: false, Limit: limit}))).Items || []; },
     async countAbove(index, key, val) {
       const f = index === 'g1' ? ['g1pk', 'g1sk'] : ['g2pk', 'g2sk'];
-      const cnt = async (cond, vals) => { let n = 0, start; do { const r = await c.send(new QueryCommand({TableName: TABLE, IndexName: index, KeyConditionExpression: cond, ExpressionAttributeValues: vals, Select: 'COUNT', ExclusiveStartKey: start})); n += r.Count; start = r.LastEvaluatedKey; } while (start); return n; };
+      const cnt = async (cond, vals) => { let n = 0, start; do { const r = await c.send(new QueryCommand({TableName: TABLE, IndexName: index + 'i', KeyConditionExpression: cond, ExpressionAttributeValues: vals, Select: 'COUNT', ExclusiveStartKey: start})); n += r.Count; start = r.LastEvaluatedKey; } while (start); return n; };
       return {above: await cnt(`${f[0]} = :k AND ${f[1]} > :v`, {':k': key, ':v': val}), total: await cnt(`${f[0]} = :k`, {':k': key})};
     }
   };
