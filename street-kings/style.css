@@ -279,3 +279,49 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .castle-ico{width:22px;height:22px;border-radius:7px;background:#fff;color:var(--or);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.25)}
 .castle-ico svg{width:15px;height:15px}
 .btn:disabled{opacity:.4;box-shadow:none}
+
+/* ---------- v4: calm recording UI, legend, route ---------- */
+#recTop{position:absolute;top:calc(var(--t) + 10px);left:50%;transform:translateX(-50%);right:auto;width:auto;padding:9px 16px;border-radius:999px;display:none;align-items:center;gap:10px;box-shadow:0 4px 16px rgba(0,0,0,.14);background:#fff;z-index:1001}
+#recTop.on{display:flex}
+.recdot{width:9px;height:9px;border-radius:50%;background:var(--red);animation:blink 1.2s infinite}
+#recTop b{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.recsep{width:1px;height:18px;background:var(--line)}
+#recDist{font-weight:700;color:var(--ink2);font-variant-numeric:tabular-nums}
+#recCard{background:#fff;border-radius:24px;padding:12px;box-shadow:0 -2px 20px rgba(0,0,0,.1);gap:10px}
+.rc-head{display:flex;align-items:center;gap:10px;cursor:pointer}
+.rc-head .grow{flex:1}
+.rc-head b{display:block;font-size:15px}
+.rc-head small{display:block;color:var(--mute);font-size:12px}
+.rc-ico{width:36px;height:36px;border-radius:11px;background:var(--orbg);color:var(--or);display:flex;align-items:center;justify-content:center}
+.rc-chev{color:var(--mute);transition:transform .2s}
+#recCard.open .rc-chev{transform:rotate(180deg)}
+.rc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}
+.rc-grid div{background:var(--card2);border-radius:12px;padding:7px 2px}
+.rc-grid b{display:block;font-size:18px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.rc-grid small{color:var(--mute);font-size:11px}
+.rc-more{display:none}
+#recCard.open .rc-more{display:grid}
+#stopBtn{min-height:46px;border-radius:14px;background:var(--red);box-shadow:none;width:100%}
+#v-map.rec #testBar{position:absolute;bottom:100%;left:0;right:0;margin-bottom:8px}
+#mBottom{position:absolute}
+.legend-chip{border:0;background:rgba(255,255,255,.95);border-radius:999px;padding:7px 11px;font-size:12px;font-weight:700;display:flex;align-items:center;gap:5px;box-shadow:var(--sh);color:var(--ink2)}
+.legend-chip i{width:12px;height:12px;border-radius:3px;display:inline-block;margin-left:4px}
+.legend-chip i:first-child{margin-left:0}
+.legend-chip i.dash{background:transparent!important;border:2px dashed}
+#v-map.rec .legend-chip{display:none}
+.cp-ico{width:30px;height:30px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);background:#1b1b1f;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
+.cp-ico b{transform:rotate(45deg);color:#fff;font:800 12px -apple-system,system-ui}
+.cp-ico.done{background:var(--green)}
+.cp-ico.next{background:var(--or)}
+.routecard{display:flex;gap:12px;align-items:center}
+.routecard svg.mini{width:86px;height:86px;flex:none;border-radius:16px;background:var(--orbg)}
+.routecard .grow{flex:1}
+.routecard b{font-size:16px}
+.chest{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#fff3e9,#ffe3cf);border-radius:20px;padding:14px;margin-bottom:12px;box-shadow:var(--sh)}
+.chest .grow{flex:1}
+.chest b{display:block;font-size:16px}
+.chest small{color:var(--ink2);font-size:12px}
+.chest .ci{width:48px;height:48px;border-radius:14px;background:var(--or);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.chest.done{background:var(--card);opacity:.8}
+.chest.done .ci{background:var(--card2);color:var(--mute)}
+.crewinfo{background:var(--card2);border-radius:16px;padding:12px;font-size:13px;color:var(--ink2);margin:6px 0 16px}

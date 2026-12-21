@@ -37,11 +37,12 @@ const KEY = 'street-kings-v1';
 const fresh = () => ({
   v: 1, onboarded: false, name: '', team: 'orange', units: 'mi',
   goals: {steps: 8000, water: 2500},
-  opts: {remind: false, healthWater: false, awake: true, test: !NATIVE},
+  opts: {remind: false, daily: false, healthWater: false, awake: true, test: !NATIVE},
   home: null, own: {}, xp: 0, tokens: 0, week: {id: weekKey(), pts: 0},
   collected: {}, sessions: [], days: {}, recentFood: [], lastPos: null,
   health: false, lastRaid: 0, steals: 0, streak: {n: 0, last: 0},
-  zl: {}, boost: {x2: 0, mag: 0}, trail: '#f2692a', trails: ['#f2692a'], rain: {}, lastPay: 0
+  zl: {}, boost: {x2: 0, mag: 0}, trail: '#f2692a', trails: ['#f2692a'], rain: {}, lastPay: 0,
+  rt: {day: 0, done: []}, routesDone: 0, chest: {last: 0, n: 0}
 });
 let S = fresh();
 function loadLocal() { try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.v === 1) return j; } catch (e) {} return null; }
@@ -100,7 +101,7 @@ function ringSvg(size, stroke, frac, col, track = '#f0efec') {
 /* ---------------- map ---------------- */
 const DEFAULT = [40.334, -74.600];
 const map = L.map('map', {zoomControl: false, attributionControl: true, preferCanvas: true, maxZoom: 19, minZoom: 3}).setView(DEFAULT, 16);
-const renderer = L.canvas({padding: .3});
+const renderer = L.canvas({padding: .3}), svgR = L.svg({padding: .5});
 const streetL = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
   {maxZoom: 19, maxNativeZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO'});
 const satL = L.layerGroup([
@@ -162,7 +163,7 @@ function drawOwn(id) {
   if (ownShapes[id]) return;
   const [q, r] = id.split(',').map(Number), col = TEAMS[S.team].col;
   const lv = S.zl[id] || 0;
-  ownShapes[id] = L.polygon(hexPoly(q, r), {renderer, color: lv ? '#1b1b1f' : col, weight: lv ? 1.5 + lv : 2, fillColor: col, fillOpacity: .42 + lv * .1, interactive: false}).addTo(ownLayer);
+  ownShapes[id] = L.polygon(hexPoly(q, r), {renderer: svgR, color: lv ? '#1b1b1f' : col, weight: lv ? 1.5 + lv : 2, fillColor: col, fillOpacity: .42 + lv * .1, interactive: false}).addTo(ownLayer);
   if (lv >= 2) L.marker(hexCenter(q, r), {icon: L.divIcon({className: '', html: `<div class="castle-ico">${ic(lv === 3 ? 'castle' : 'shield')}</div>`, iconSize: [22, 22], iconAnchor: [11, 11]}), interactive: false}).addTo(castleLayer);
 }
 function redrawAllOwn() { ownLayer.clearLayers(); castleLayer.clearLayers(); for (const k in ownShapes) delete ownShapes[k]; Object.keys(S.own).forEach(drawOwn); }
@@ -273,7 +274,7 @@ function onPos(lat, lng, speed, acc, time, alt, vacc) {
   me = ll; S.lastPos = [lat, lng];
   if (!meMark) meMark = L.marker(ll, {icon: L.divIcon({className: '', html: '<div class="me-ico"></div>', iconSize: [22, 22], iconAnchor: [11, 11]}), zIndexOffset: 1000, interactive: false}).addTo(map);
   else meMark.setLatLng(ll);
-  if (first) map.setView(ll, 17); else if (follow) map.panTo(ll, {animate: true, duration: .5});
+  if (first) { map.setView(ll, 17); if (!S.home) { rtCache = null; drawRoute(); } } else if (follow) map.panTo(ll, {animate: true, duration: .5});
   let v = speed;
   if (!(v >= 0) && lastFix) v = map.distance(lastFix.ll, ll) / Math.max(.5, (time - lastFix.t) / 1000);
   if (!(v >= 0)) v = 0;
@@ -298,7 +299,7 @@ function onPos(lat, lng, speed, acc, time, alt, vacc) {
     const lastR = sess.route[sess.route.length - 1];
     if (!lastR || map.distance(L.latLng(lastR[0], lastR[1]), ll) >= 8) sess.route.push([+lat.toFixed(6), +lng.toFixed(6)]);
     if (alt != null && vacc > 0 && vacc < 20) { if (sess.lastAlt == null) sess.lastAlt = alt; else if (Math.abs(alt - sess.lastAlt) > 3) { if (alt > sess.lastAlt) sess.elev += alt - sess.lastAlt; sess.lastAlt = alt; } }
-    if (trail) trail.addLatLng(ll); else trail = L.polyline([ll], {color: S.trail, weight: 5, opacity: .9, lineCap: 'round', lineJoin: 'round'}).addTo(map);
+    if (trail) trail.addLatLng(ll); else trail = L.polyline([ll], {renderer: svgR, color: S.trail, weight: 5, opacity: .9, lineCap: 'round', lineJoin: 'round'}).addTo(map);
     if (mode !== 'Idle') {
       const id = hexId(ll);
       if (!S.own[id]) {
@@ -316,7 +317,7 @@ function onPos(lat, lng, speed, acc, time, alt, vacc) {
     $('modeUse').setAttribute('href', '#i-' + M.ic);
     $('mult').textContent = '×' + M.mult;
   }
-  if (good) collectNear(ll, sess ? M.mult : 1);
+  if (good) { collectNear(ll, sess ? M.mult : 1); checkRoute(ll); }
   lastFix = {ll, t: time};
   hud(); save();
 }
@@ -333,8 +334,11 @@ function hud() {
     $('lPace').textContent = paceTxt(el, foot || sess.m); $('lPaceU').textContent = 'avg /' + S.units;
     $('lElev').textContent = S.units === 'mi' ? num(sess.elev * 3.281) : num(sess.elev); $('lElevU').textContent = S.units === 'mi' ? 'ft climb' : 'm climb';
     $('lSplit').textContent = sess.splits.length ? fmtTime(sess.splits[sess.splits.length - 1]) : '--'; $('lSplitU').textContent = 'last ' + (S.units === 'mi' ? 'mile' : 'km');
+    $('lTok').textContent = num(sess.tokens); const rt = routeToday(); $('lCp').textContent = rt.done.length + '/' + rt.pts.length;
     liveActivity('update');
   }
+  const tc = TEAMS[S.team].col, others = Object.keys(TEAMS).filter(k => k !== S.team).map(k => TEAMS[k].col);
+  $('lgMe').style.background = tc; $('lgCrew').style.borderColor = tc; $('lgRival').style.background = `linear-gradient(135deg,${others[0]} 50%,${others[1]} 50%)`;
   const bx = S.boost.x2 > Date.now(), mg = magnetOn();
   $('boostPill').style.display = bx || mg ? '' : 'none';
   if (bx || mg) $('boostTxt').textContent = [bx ? '2× ' + Math.ceil((S.boost.x2 - Date.now()) / 60000) + 'm' : '', mg ? 'Magnet ' + Math.ceil((S.boost.mag - Date.now()) / 60000) + 'm' : ''].filter(Boolean).join(' · ');
@@ -344,12 +348,14 @@ function hud() {
   $('radarN').style.display = near ? '' : 'none'; $('radarN').textContent = near;
   $('readySub').textContent = near ? `${near} token${near > 1 ? 's' : ''} within ${S.units === 'mi' ? '1,000 ft' : '300 m'}` : 'Walk, run, cycle or drive to own zones';
 }
-setInterval(() => { if (sess) $('recTime').textContent = fmtTime((Date.now() - sess.t0) / 1000); }, 1000);
+setInterval(() => { if (sess) { $('recTime').textContent = fmtTime((Date.now() - sess.t0) / 1000); $('recDist').textContent = distTxt(sess.m); } }, 1000);
 
 function recUI(on) {
   $('readyCard').classList.toggle('off', on); $('recCard').classList.toggle('on', on); $('recTop').classList.toggle('on', on);
-  $('mTop').style.display = on ? 'none' : ''; $('rightBtns').style.top = on ? 'calc(var(--t) + 138px)' : '';
+  $('v-map').classList.toggle('rec', on); $('mTop').style.display = on ? 'none' : '';
+  $('rightBtns').style.top = on ? 'calc(var(--t) + 64px)' : '';
 }
+$('rcHead').onclick = () => $('recCard').classList.toggle('open');
 async function startSession() {
   show('map');
   if (NATIVE && SK) {
@@ -531,6 +537,8 @@ function renderHome() {
     const d = new Date(ws); d.setDate(d.getDate() + i); const k = dayKey(d);
     return `<div class="${k === dayKey() ? 'on' : ''}${active.has(k) ? '' : ' nod'}">${esc(d.toLocaleDateString(undefined, {weekday: 'narrow'}))}<b>${d.getDate()}</b><i></i></div>`;
   }).join('');
+  $('chestBox').innerHTML = chestHTML(); if ($('chestBtn')) $('chestBtn').onclick = openChest;
+  $('routeCard').innerHTML = routeCardHTML(); $('rtShow').onclick = showRoute;
   const m = metrics(), w = sum(today().water);
   const parts = [m.steps / S.goals.steps, w / S.goals.water, m.act / 1800].map(x => Math.min(1, x));
   const score = Math.round(sum(parts) / 3 * 100);
@@ -669,7 +677,7 @@ function badgeList() {
   return [
     ['hex', 'First zone', zones >= 1], ['crown', '50 zones', zones >= 50], ['shield', '250 zones', zones >= 250], ['bolt', 'First steal', S.steals >= 1],
     ['walk', '5 km on foot', foot >= 5000], ['run', 'Marathon total', foot >= 42195], ['flame', '7-day streak', S.streak.n >= 7], ['star', '1,000 tokens', S.tokens >= 1000],
-    ['drop', 'Water goal ×3', waterDays >= 3], ['car', 'Road trip', S.sessions.some(s => (s.byMode.Driving || 0) > 1000)], ['clock', '10 sessions', S.sessions.length >= 10], ['trophy', 'Level 10', lvlOf(S.xp) >= 10]
+    ['drop', 'Water goal ×3', waterDays >= 3], ['car', 'Road trip', S.sessions.some(s => (s.byMode.Driving || 0) > 1000)], ['clock', '10 sessions', S.sessions.length >= 10], ['trophy', 'Level 10', lvlOf(S.xp) >= 10], ['flag', 'Route master', S.routesDone >= 1], ['gift', '7-day chest', S.chest.n >= 7]
   ];
 }
 function renderProfile() {
@@ -688,7 +696,7 @@ $('hAv').onclick = () => { renderProfile(); openM('mProf'); };
 /* ---------------- settings ---------------- */
 function renderSettings() {
   $('sName').value = S.name; $('sSteps').value = S.goals.steps; $('sWater').value = S.goals.water;
-  $('sRemind').checked = S.opts.remind; $('sHealthWater').checked = S.opts.healthWater; $('sAwake').checked = S.opts.awake; $('sTest').checked = S.opts.test;
+  $('sRemind').checked = S.opts.remind; $('sDaily').checked = S.opts.daily; $('sHealthWater').checked = S.opts.healthWater; $('sAwake').checked = S.opts.awake; $('sTest').checked = S.opts.test;
   $$('#sUnits button').forEach(b => b.classList.toggle('on', b.dataset.u === S.units));
   $('homeNote').textContent = S.home ? 'On. Zones within 150 m of home stay private.' : 'Off. Hide the zones around your home.';
   $('bHomeTxt').textContent = S.home ? 'Clear' : 'Set here';
@@ -717,9 +725,19 @@ $('sRemind').onchange = async () => {
   await NOTIF.schedule({notifications: ids.map((id, i) => ({id, title: 'Water break', body: 'Time for a glass of water. Log it in Street Kings.', schedule: {on: {hour: 9 + i * 2, minute: 0}, allowWhileIdle: true}}))}).catch(() => {});
   toast('Water reminders on');
 };
+$('sDaily').onchange = async () => {
+  S.opts.daily = $('sDaily').checked; save();
+  if (!NOTIF) { if (S.opts.daily) toast('Reminders work in the iPhone app'); return; }
+  await NOTIF.cancel({notifications: [{id: 200}]}).catch(() => {});
+  if (!S.opts.daily) return;
+  const perm = await NOTIF.requestPermissions().catch(() => ({}));
+  if (perm.display !== 'granted') { S.opts.daily = false; $('sDaily').checked = false; save(); toast('Notifications are off in Settings'); return; }
+  await NOTIF.schedule({notifications: [{id: 200, title: 'Your streets need you', body: "Today's route is waiting and rivals are eyeing your zones. Open your daily chest too!", schedule: {on: {hour: 18, minute: 0}, allowWhileIdle: true}}]}).catch(() => {});
+  toast('Daily reminder at 6pm');
+};
 $('bHome').onclick = () => {
   if (S.home) S.home = null; else if (me) S.home = [me.lat, me.lng]; else { toast('Waiting for your location'); return; }
-  save(); renderSettings(); drawRivals(); toast(S.home ? 'Home zone set' : 'Home zone cleared');
+  rtCache = null; save(); renderSettings(); drawRivals(); drawRoute(); toast(S.home ? 'Home zone set' : 'Home zone cleared');
 };
 let resetArm = 0;
 $('bReset').onclick = () => {
@@ -727,6 +745,82 @@ $('bReset').onclick = () => {
   const keep = {name: S.name, team: S.team, onboarded: true, opts: S.opts};
   S = Object.assign(fresh(), keep); save(); redrawAllOwn(); drawTokens(); drawRivals(); renderAll(); $('bReset').textContent = 'Reset'; toast('All data reset');
 };
+
+/* ---------------- crew legend ---------------- */
+$('legendChip').onclick = () => {
+  const t = TEAMS[S.team];
+  $('crewList').innerHTML = [
+    [t.col, 'solid', 'Your zones', 'Zones you claimed. Solid with your crew colour (' + t.name + ').'],
+    [t.col, 'dash', 'Your crew', 'Zones your teammates hold. Claim them yourself for points.'],
+    ...Object.entries(TEAMS).filter(([k]) => k !== S.team).map(([k, x]) => [x.col, 'solid-light', x.name, 'Rival crew. Move through their zones to steal them for 25 points.']),
+    ['#f6c12d', 'coin', 'Tokens', 'Coins on the map. Get within 30 m to grab them. New ones every day.']
+  ].map(([c, st, n, d]) => `<div class="item"><span class="ico" style="background:${st === 'dash' ? 'transparent' : st === 'solid-light' ? c + '33' : st === 'coin' ? '#fff3c4' : c};border:${st === 'dash' ? '2.5px dashed ' + c : st === 'solid-light' ? '2px solid ' + c : '0'};color:#fff">${st === 'coin' ? '<span class="coin"></span>' : ''}</span><div class="grow"><b>${esc(n)}</b><small>${esc(d)}</small></div></div>`).join('');
+  openM('mCrew');
+};
+
+/* ---------------- route of the day ---------------- */
+let rtCache = null, rtLayer = L.layerGroup().addTo(map);
+function routeToday() {
+  const d = dayNum();
+  if (S.rt.day !== d) S.rt = {day: d, done: []};
+  const c = S.home || S.lastPos || DEFAULT, key = d + ':' + c.map(x => x.toFixed(3)).join(',');
+  if (rtCache && rtCache.key === key) { rtCache.done = S.rt.done; return rtCache; }
+  const lat = c[0], lng = c[1], R0 = 230 + hash(d, 5, 91) * 170, a0 = hash(d, 6, 92) * Math.PI * 2, n = 5, pts = [];
+  const ox = 0.55 * R0 * Math.cos(a0 + 1), oy = 0.55 * R0 * Math.sin(a0 + 1); // loop is off-centre so it starts near you
+  for (let i = 0; i < n; i++) {
+    const a = a0 + i * 2 * Math.PI / n + (hash(d, i, 93) - .5) * .5, r = R0 * (.75 + hash(d, i, 94) * .5);
+    const dx = ox + r * Math.cos(a), dy = oy + r * Math.sin(a);
+    pts.push(L.latLng(lat + dy / 111320, lng + dx / (111320 * Math.cos(lat * Math.PI / 180))));
+  }
+  let len = 0; for (let i = 0; i < n; i++) len += pts[i].distanceTo(pts[(i + 1) % n]);
+  rtCache = {key, pts, len: len * 1.25, done: S.rt.done, reward: 300, per: 40};
+  return rtCache;
+}
+function drawRoute() {
+  rtLayer.clearLayers();
+  const rt = routeToday(), next = rt.pts.findIndex((_, i) => !rt.done.includes(i));
+  L.polyline(rt.pts.concat([rt.pts[0]]), {renderer: svgR, color: '#1b1b1f', weight: 3, opacity: .55, dashArray: '2 9', lineCap: 'round', interactive: false}).addTo(rtLayer);
+  rt.pts.forEach((p, i) => L.marker(p, {icon: L.divIcon({className: '', html: `<div class="cp-ico${rt.done.includes(i) ? ' done' : i === next ? ' next' : ''}"><b>${rt.done.includes(i) ? '✓' : i + 1}</b></div>`, iconSize: [30, 30], iconAnchor: [15, 30]}), zIndexOffset: 500, interactive: false}).addTo(rtLayer));
+}
+function checkRoute(ll) {
+  if (!sess) return;
+  const rt = routeToday(); let hit = false;
+  rt.pts.forEach((p, i) => {
+    if (rt.done.includes(i) || p.distanceTo(ll) > 35) return;
+    S.rt.done.push(i); hit = true;
+    const g = rt.per * boostX(); S.tokens += g; addPts(g); sess.tokens += g; sess.pts += g;
+    if (S.rt.done.length === rt.pts.length) { const b = rt.reward * boostX(); S.tokens += b; addPts(b); sess.pts += b; S.routesDone++; setTimeout(() => toast(`Route of the day complete! +${b} tokens`), 900); buzz('HEAVY'); }
+    else toast(`Checkpoint ${S.rt.done.length}/${rt.pts.length} +${g}`);
+  });
+  if (hit) { drawRoute(); save(); buzz('HEAVY'); }
+}
+function showRoute() {
+  show('map'); const rt = routeToday();
+  setTimeout(() => { follow = false; map.fitBounds(L.latLngBounds(rt.pts.concat(me ? [me] : [])).pad(.15)); }, 120);
+  toast(rt.done.length === rt.pts.length ? 'Route done for today. New one at midnight' : 'Hit all 5 checkpoints during a session');
+}
+$('bRoute').onclick = showRoute;
+function routeCardHTML() {
+  const rt = routeToday(), done = rt.done.length, all = rt.pts.length;
+  const xs = rt.pts.map(p => p.lng), ys = rt.pts.map(p => p.lat), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sc = 60 / Math.max(x1 - x0, (y1 - y0) * 1.3, 1e-6), P2 = p => [13 + (p.lng - x0) * sc + (60 - (x1 - x0) * sc) / 2, 13 + (y1 - p.lat) * sc * 1.3 + (60 - (y1 - y0) * sc * 1.3) / 2];
+  const path = rt.pts.map((p, i) => (i ? 'L' : 'M') + P2(p).map(v => v.toFixed(1)).join(',')).join('') + 'Z';
+  const dots = rt.pts.map((p, i) => { const [x, y] = P2(p); return `<circle cx="${x}" cy="${y}" r="5" fill="${rt.done.includes(i) ? '#22b573' : '#f2692a'}" stroke="#fff" stroke-width="2"/>`; }).join('');
+  return `<h3>Route of the day <a id="rtShow">Show on map</a></h3><div class="routecard"><svg class="mini" viewBox="0 0 86 86"><path d="${path}" fill="none" stroke="#1b1b1f" stroke-width="2" stroke-dasharray="1 4" stroke-linecap="round"/>${dots}</svg><div class="grow"><b>${done === all ? 'Completed!' : `${all} checkpoints · ~${shortDist(rt.len)}`}</b><div class="note" style="margin:3px 0 8px">${done === all ? 'Nice work. A new route drops at midnight.' : `+${rt.per} per checkpoint, +${rt.reward} bonus for all ${all}. Walk it for 3× points.`}</div><div class="bar"><i style="width:${done / all * 100}%"></i></div><div class="note" style="margin-top:4px">${done}/${all} done</div></div></div>`;
+}
+
+/* ---------------- daily chest ---------------- */
+function chestHTML() {
+  const d = dayNum(), opened = S.chest.last === d, n = S.chest.last === d - 1 || opened ? S.chest.n : 0;
+  const nextN = opened ? n : n + 1, reward = 20 + 10 * Math.min(nextN, 7);
+  return `<div class="chest${opened ? ' done' : ''}" id="chest"><span class="ci">${ic('gift')}</span><div class="grow"><b>${opened ? 'Chest opened' : 'Daily chest'}</b><small>${opened ? `Come back tomorrow for day ${n + 1}: ${20 + 10 * Math.min(n + 1, 7)} tokens` : `Day ${nextN} in a row: ${reward} tokens. Open one every day for bigger rewards.`}</small></div>${opened ? '' : '<button class="btn small" id="chestBtn">Open</button>'}</div>`;
+}
+function openChest() {
+  const d = dayNum(); if (S.chest.last === d) return;
+  S.chest.n = S.chest.last === d - 1 ? S.chest.n + 1 : 1; S.chest.last = d;
+  const reward = 20 + 10 * Math.min(S.chest.n, 7) + (Math.random() < .15 ? 50 : 0);
+  S.tokens += reward; addPts(reward); save(); buzz('HEAVY'); toast(`+${reward} tokens from your chest`); renderHome(); hud();
+}
 
 /* ---------------- Live Activity ---------------- */
 let laLast = 0, laOn = false;
@@ -784,35 +878,68 @@ $('sumShare').onclick = () => lastDone && shareCard(lastDone);
 
 /* ---------------- share card ---------------- */
 function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
-async function shareCard(s) {
+function loadImg(src) {
+  return new Promise(res => { const im = new Image(); im.crossOrigin = 'anonymous'; let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+    im.onload = () => fin(im); im.onerror = () => fin(null); setTimeout(() => fin(null), 6000); im.src = src; });
+}
+async function drawMapBox(c, box, lls, withMap) {
+  // pick the biggest zoom where everything fits in ~80% of the box
+  const b = L.latLngBounds(lls.length ? lls : [me || L.latLng(DEFAULT)]);
+  let z = 18;
+  for (; z > 3; z--) { const p1 = map.project(b.getNorthWest(), z), p2 = map.project(b.getSouthEast(), z); if (p2.x - p1.x <= box.w * .78 && p2.y - p1.y <= box.h * .78) break; }
+  const cp = map.project(b.getCenter(), z), ox = cp.x - box.w / 2, oy = cp.y - box.h / 2;
+  const T = ll => { const p = map.project(ll, z); return [p.x - ox + box.x, p.y - oy + box.y]; };
+  c.save(); rr(c, box.x, box.y, box.w, box.h, 48); c.clip();
+  c.fillStyle = '#ecebe7'; c.fillRect(box.x, box.y, box.w, box.h);
+  if (withMap) {
+    const src = isSat ? satL.getLayers()[0] : streetL;
+    if (src._url) {
+      const jobs = [], tUrl = src._url;
+      for (let tx = Math.floor(ox / 256); tx <= Math.floor((ox + box.w) / 256); tx++) for (let ty = Math.floor(oy / 256); ty <= Math.floor((oy + box.h) / 256); ty++) {
+        const u = tUrl.replace('{s}', 'abcd'[(tx + ty) & 3]).replace('{z}', z).replace('{x}', tx).replace('{y}', ty).replace('{r}', '@2x');
+        jobs.push(loadImg(u).then(im => im && c.drawImage(im, tx * 256 - ox + box.x, ty * 256 - oy + box.y, 256, 256)));
+      }
+      await Promise.all(jobs);
+    } else if (src.getLayers) {
+      await Promise.all(src.getLayers().map(o => loadImg(o._url).then(im => { if (!im) return; const p1 = map.project(o._bounds.getNorthWest(), z), p2 = map.project(o._bounds.getSouthEast(), z); c.drawImage(im, p1.x - ox + box.x, p1.y - oy + box.y, p2.x - p1.x, p2.y - p1.y); })));
+    }
+    c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(box.x, box.y, box.w, box.h);
+  }
+  c.restore();
+  return T;
+}
+async function renderCard(s, withMap) {
   const W = 1080, Hh = 1920, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
   const c = cv.getContext('2d'), col = TEAMS[S.team].col, F = '-apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif';
   const g = c.createLinearGradient(0, 0, 0, Hh); g.addColorStop(0, '#ff9a5c'); g.addColorStop(1, '#f2692a'); c.fillStyle = g; c.fillRect(0, 0, W, Hh);
-  c.fillStyle = 'rgba(255,255,255,.08)';
+  c.fillStyle = 'rgba(255,255,255,.07)';
   for (let y = 0; y < Hh; y += 90) for (let x = (y / 90 % 2) * 52; x < W; x += 104) { c.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i + Math.PI / 6; c[i ? 'lineTo' : 'moveTo'](x + 46 * Math.cos(a), y + 46 * Math.sin(a)); } c.closePath(); c.fill(); }
   c.fillStyle = '#fff'; c.font = `900 54px ${F}`; c.fillText('STREET KINGS', 80, 170);
   c.font = `600 36px ${F}`; c.globalAlpha = .85; c.fillText(new Date(s.t).toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric'}), 80, 225); c.globalAlpha = 1;
-  // route card
-  rr(c, 60, 290, W - 120, 880, 48); c.fillStyle = '#fff'; c.fill();
-  const pts = (s.route || []).map(p => proj(L.latLng(p[0], p[1])));
-  const hx = (s.hexes || []).map(id => id.split(',').map(Number));
-  const all = pts.concat(hx.map(([q, r]) => L.point(R * SQ3 * (q + r / 2), R * 1.5 * r)));
-  if (all.length) {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; all.forEach(p => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); });
-    const bw = Math.max(x1 - x0, 200), bh = Math.max(y1 - y0, 200), sc = Math.min((W - 280) / bw, 700 / bh), ox = 60 + (W - 120 - bw * sc) / 2 - x0 * sc + (bw - (x1 - x0)) * sc / 2, oy = 290 + (880 - bh * sc) / 2 - y0 * sc + (bh - (y1 - y0)) * sc / 2;
-    const T = p => [p.x * sc + ox, p.y * sc + oy];
-    c.fillStyle = col; c.globalAlpha = .35; c.strokeStyle = col; c.lineWidth = 3;
-    hx.forEach(([q, r]) => { const cx = R * SQ3 * (q + r / 2), cy = R * 1.5 * r; c.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30), [px, py] = T(L.point(cx + R * Math.cos(a), cy + R * Math.sin(a))); c[i ? 'lineTo' : 'moveTo'](px, py); } c.closePath(); c.fill(); c.globalAlpha = .8; c.stroke(); c.globalAlpha = .35; });
-    c.globalAlpha = 1;
-    if (pts.length > 1) { c.strokeStyle = '#1b1b1f'; c.lineWidth = 12; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); pts.forEach((p, i) => { const [x, y] = T(p); c[i ? 'lineTo' : 'moveTo'](x, y); }); c.stroke();
-      const [sx, sy] = T(pts[0]), [ex, ey] = T(pts[pts.length - 1]); c.fillStyle = '#22b573'; c.beginPath(); c.arc(sx, sy, 20, 0, 7); c.fill(); c.fillStyle = col; c.beginPath(); c.arc(ex, ey, 20, 0, 7); c.fill(); }
-  } else { c.fillStyle = '#8d8d93'; c.font = `600 40px ${F}`; c.fillText('No route recorded', 330, 740); }
-  // stats
+  const route = (s.route || []).map(p => L.latLng(p[0], p[1])), hx = (s.hexes || []).map(id => id.split(',').map(Number));
+  const corners = []; hx.forEach(([q, r]) => hexPoly(q, r).forEach(p => corners.push(p)));
+  const box = {x: 60, y: 290, w: W - 120, h: 880};
+  c.save(); c.shadowColor = 'rgba(0,0,0,.18)'; c.shadowBlur = 30; c.shadowOffsetY = 10; rr(c, box.x, box.y, box.w, box.h, 48); c.fillStyle = '#fff'; c.fill(); c.restore();
+  const T = await drawMapBox(c, box, route.concat(corners), withMap);
+  c.save(); rr(c, box.x, box.y, box.w, box.h, 48); c.clip();
+  hx.forEach(([q, r]) => { c.beginPath(); hexPoly(q, r).forEach((p, i) => { const [x, y] = T(p); c[i ? 'lineTo' : 'moveTo'](x, y); }); c.closePath(); c.fillStyle = col + '66'; c.fill(); c.strokeStyle = col; c.lineWidth = 3; c.stroke(); });
+  if (route.length > 1) {
+    const line = () => { c.beginPath(); route.forEach((p, i) => { const [x, y] = T(p); c[i ? 'lineTo' : 'moveTo'](x, y); }); };
+    c.lineCap = 'round'; c.lineJoin = 'round'; line(); c.strokeStyle = '#fff'; c.lineWidth = 18; c.stroke(); line(); c.strokeStyle = S.trail === '#f2692a' ? '#1b1b1f' : S.trail; c.lineWidth = 10; c.stroke();
+    const [sx, sy] = T(route[0]), [ex, ey] = T(route[route.length - 1]);
+    [[sx, sy, '#22b573'], [ex, ey, col]].forEach(([x, y, f]) => { c.beginPath(); c.arc(x, y, 22, 0, 7); c.fillStyle = '#fff'; c.fill(); c.beginPath(); c.arc(x, y, 15, 0, 7); c.fillStyle = f; c.fill(); });
+  } else if (!hx.length) { c.fillStyle = '#8d8d93'; c.font = `600 40px ${F}`; c.fillText('No route recorded', 360, 740); }
+  c.restore();
   const foot = sessFoot(s) + (s.byMode.Cycling || 0);
   const st = [[miOrKm(s.m).toFixed(2), S.units === 'mi' ? 'miles' : 'km'], [fmtTime(s.dur), 'time'], [String(s.zones), 'zones claimed'], [paceTxt(s.dur, foot || s.m), 'avg pace /' + S.units], [num(s.pts), 'points'], [topMode(s), 'mostly']];
-  st.forEach(([v, l], i) => { const x = 80 + (i % 3) * 320, y = 1300 + Math.floor(i / 3) * 210; c.fillStyle = '#fff'; c.font = `900 84px ${F}`; c.fillText(v, x, y); c.font = `600 34px ${F}`; c.globalAlpha = .85; c.fillText(l, x, y + 52); c.globalAlpha = 1; });
+  st.forEach(([v, l], i) => { const x = 80 + (i % 3) * 320, y = 1300 + Math.floor(i / 3) * 210; c.fillStyle = '#fff'; c.font = `900 84px ${F}`; c.fillText(v, x, y, 300); c.font = `600 34px ${F}`; c.globalAlpha = .85; c.fillText(l, x, y + 52); c.globalAlpha = 1; });
   c.fillStyle = '#fff'; c.font = `700 38px ${F}`; c.fillText((S.name || 'Street King') + ' · ' + TEAMS[S.team].name, 80, 1800);
-  const url = cv.toDataURL('image/png');
+  return cv.toDataURL('image/png');
+}
+async function shareCard(s) {
+  toast('Making your share card…');
+  let url;
+  try { url = await renderCard(s, true); } catch (e) { url = await renderCard(s, false); } // map tiles blocked: route-only card
   if (NATIVE && P.Filesystem && P.Share) {
     try {
       const f = await P.Filesystem.writeFile({path: 'street-kings-share.png', data: url.split(',')[1], directory: 'CACHE'});
@@ -894,7 +1021,7 @@ $('oGo').onclick = () => {
 
 /* ---------------- boot ---------------- */
 function boot2() {
-  redrawAllOwn(); runRaids(); payDaily(); drawRivals(); drawTokens();
+  redrawAllOwn(); runRaids(); payDaily(); drawRivals(); drawTokens(); drawRoute();
   $('testBar').classList.toggle('on', S.opts.test);
   if (S.opts.test && !me) onPos(...(S.lastPos || DEFAULT), 0, 5, Date.now());
   startGPS(); refreshHealth(); hud(); renderHome();
