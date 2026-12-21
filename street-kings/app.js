@@ -1,4 +1,4 @@
-/* Street Kings — own your city by moving through it.
+/* WalkWars — own your city by moving through it.
    Runs inside the iOS app (Capacitor) and in a normal browser (test mode). */
 (() => {
 'use strict';
@@ -9,7 +9,8 @@ const CAP = window.Capacitor;
 const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
 const P = NATIVE ? (CAP.Plugins || {}) : {};
 const SK = P.SKNative, PREFS = P.Preferences, HAPT = P.Haptics, NOTIF = P.LocalNotifications;
-const X = {}; // feature hooks filled in by features.js
+const X = {}; // feature hooks
+const SV = {on: false, zones: {}, tiles: {}, lb: {}, url: 'https://uolze4lurtsb2ef2mejattpeka0uwdbk.lambda-url.us-east-1.on.aws/'}; // the WalkWars server
 const ic = (name, style = '') => `<svg class="i"${style ? ` style="${style}"` : ''}><use href="#i-${name}"/></svg>`;
 
 /* ---------------- crews + AI rivals ---------------- */
@@ -137,6 +138,7 @@ function hexPoly(q, r) {
 }
 const hexCenter = (q, r) => unproj(L.point(R * SQ3 * (q + r / 2), R * 1.5 * r));
 function rivalOf(q, r) {
+  if (SV.on) { const z = SV.zones[q + ',' + r]; return z && !(S.acct && z.o === S.acct.id) ? z.c : null; }
   if (S.home && map.distance(hexCenter(q, r), S.home) < 150) return null;
   const w = weekNum(); if (hash(q, r, w, 11) > 0.11) return null;
   return ['orange', 'red', 'blue'][Math.floor(hash(q, r, w, 12) * 3)];
@@ -149,7 +151,7 @@ function runRaids() {
     if (a.def) { if (Date.now() > a.end + 864e5) delete S.attacks[id]; continue; }
     if (Date.now() >= a.end) { if (S.own[id]) { delete S.own[id]; lost++; } delete S.attacks[id]; }
   }
-  if (S.lastRaid !== d) {
+  if (S.lastRaid !== d && !SV.on) {
     S.lastRaid = d;
     const end = new Date(); end.setHours(20, 0, 0, 0);
     if (Date.now() < end.getTime()) {
@@ -377,7 +379,7 @@ function hud() {
   $('wTok').textContent = num(S.tokens); $('wZone').textContent = num(Object.keys(S.own).length);
   $('wHexP').setAttribute('fill', t.col);
   $('hAv').firstChild.textContent = initial(S.name); $('hAv').style.background = t.col; $('hLv').textContent = l;
-  $('hName').textContent = S.name || 'Street King';
+  $('hName').textContent = S.name || 'Walker';
   if (sess) {
     const el = (Date.now() - sess.t0) / 1000, foot = sessFoot(sess) + (sess.byMode.Cycling || 0);
     $('lDist').textContent = miOrKm(sess.m).toFixed(2); $('lDistU').textContent = S.units; $('lZones').textContent = sess.zones; $('lPts').textContent = num(sess.pts);
@@ -875,31 +877,7 @@ function leaderboard(scope = S.rkScope) {
   if (rank <= pl.length) { pl.splice(rank - 1, 0, me); }
   return {pl, me, size, rank};
 }
-function rankRow(p, place) { return `<div class="rank${p.me ? ' me' : ''}"><span class="n">${num(place)}</span>${avatar(p.n, p.t)}<span class="nm">${flagHTML(p.cc)}${esc(p.n)}${p.me && S.pro ? '<span class="pro-crown">👑</span>' : ''}${p.me ? ' (you)' : ''}<small>${esc(TEAMS[p.t].name)}</small></span><span class="pt">${num(p.p)}</span></div>`; }
-function renderRank() {
-  $('weekLbl').textContent = 'Week of ' + weekStart().toLocaleDateString(undefined, {month: 'long', day: 'numeric'}) + ' · resets Monday';
-  $$('#rkScope button').forEach(b => b.classList.toggle('on', b.dataset.sc === S.rkScope));
-  const country = S.rkCountry || hereCC();
-  $('rkPlace').innerHTML = S.rkScope === 'area' ? `<span>📍 ${esc(hereName())}<small>Players around you this week</small></span>`
-    : S.rkScope === 'country' ? `<span>${flag(country)} ${esc(CNAME[country] || country)}<small>Everyone in this country</small></span><button id="rkPick">Change</button>`
-    : `<span>🌍 Whole world<small>Everyone, every country</small></span>`;
-  if ($('rkPick')) $('rkPick').onclick = () => pickCountry('Pick a country', cc => { S.rkCountry = cc; save(); renderRank(); });
-  const {pl, me, size, rank} = leaderboard();
-  const top = pl.slice(0, 20);
-  const pod = (p, place, h) => p ? `<div class="pod${place === 1 ? ' first' : ''}">${avatar(p.n, p.t)}<span class="nm">${flagHTML(p.cc)}${esc(p.n)}${p.me ? ' (you)' : ''}</span><span class="pt">${num(p.p)} pts</span><div class="step" style="height:${h}px;background:linear-gradient(180deg,${TEAMS[p.t].col},${TEAMS[p.t].col}aa)">${place}</div></div>` : '<div></div>';
-  $('podium').innerHTML = pod(top[1], 2, 62) + pod(top[0], 1, 90) + pod(top[2], 3, 44);
-  $('rankList').innerHTML = (me && rank <= 3 ? `<p class="note" style="margin:0 0 8px">You're #${rank} this week. Keep it up!</p>` : '') + top.slice(3).map((p, i) => rankRow(p, i + 4)).join('');
-  $('rankMe').innerHTML = me && rank > 20 ? rankRow(me, rank) + `<p class="note" style="margin:6px 0 0">of ${num(size)} players</p>` : !me ? `<p class="note" style="margin:8px 0 0">You're not in this country's board. You show up in ${esc(CNAME[hereCC()] || 'your country')}.</p>` : '';
-  drawRivals();
-  const tot = Math.max(1, viewCounts.orange + viewCounts.red + viewCounts.blue);
-  $('crews').innerHTML = Object.entries(TEAMS).map(([k, t]) => `<div class="crew"><span class="ico" style="background:${t.col};color:#fff">${ic(t.icon)}</span><div class="grow"><b>${esc(t.name)}</b>${k === S.team ? ' <span class="note">· your crew</span>' : ''}<div class="bar"><i style="width:${viewCounts[k] / tot * 100}%;background:${t.col}"></i></div></div><b>${num(viewCounts[k])}</b></div>`).join('');
-}
 $$('#rkScope button').forEach(b => b.onclick = () => { S.rkScope = b.dataset.sc; save(); renderRank(); });
-function homeRankHTML() {
-  const {pl, rank} = leaderboard('area');
-  const tops = pl.slice(0, 3).map((p, i) => `<span><b>${i + 1}. ${flag(p.cc)} ${esc(p.n)}${p.me ? ' (you)' : ''}</b><em>${num(p.p)}</em></span>`).join('');
-  return `<h3>Leaderboard <a id="hrAll">See all</a></h3><div class="hrank"><div class="big">#${rank}</div><div class="tops"><small class="note">📍 ${esc(hereName())} · this week</small>${tops}</div></div>`;
-}
 let ctCb = null;
 function pickCountry(title, cb) {
   ctCb = cb; $('ctTitle').firstChild.textContent = title + ' '; $('ctQ').value = ''; listCountries(); openM('mCountry');
@@ -925,7 +903,7 @@ function badgeList() {
 function renderProfile() {
   const l = lvlOf(S.xp), t = TEAMS[S.team];
   $('ppAv').textContent = initial(S.name); $('ppAv').style.background = t.col;
-  $('ppName').textContent = S.name || 'Street King'; $('ppCrew').textContent = t.name + ' · Level ' + l;
+  $('ppName').textContent = S.name || 'Walker'; $('ppCrew').textContent = t.name + ' · Level ' + l;
   $('ppXp').style.width = ((S.xp - xpFor(l)) / (xpFor(l + 1) - xpFor(l)) * 100) + '%';
   $('ppXpTxt').textContent = `${num(S.xp - xpFor(l))} / ${num(xpFor(l + 1) - xpFor(l))} XP to level ${l + 1}`;
   const rank = leaderboard("area").rank;
@@ -948,7 +926,7 @@ function renderSettings() {
 }
 const openSettings = () => { renderSettings(); $('mProf').classList.remove('on'); openM('mSet'); };
 $('bSettings').onclick = openSettings; $('bSettings2').onclick = openSettings;
-$('sName').onchange = () => { S.name = $('sName').value.trim().slice(0, 20) || 'Street King'; save(); hud(); };
+$('sName').onchange = () => { S.name = $('sName').value.trim().slice(0, 20) || 'Walker'; save(); hud(); };
 $('sSteps').onchange = () => { S.goals.steps = Math.max(500, Math.min(60000, +$('sSteps').value || 8000)); save(); renderAll(); };
 $('sWater').onchange = () => { S.goals.water = Math.max(250, Math.min(8000, +$('sWater').value || 2500)); save(); renderAll(); };
 $$('#sUnits button').forEach(b => b.onclick = () => { S.units = b.dataset.u; save(); renderSettings(); renderAll(); });
@@ -967,7 +945,7 @@ $('sRemind').onchange = async () => {
   if (!S.opts.remind) return;
   const perm = await NOTIF.requestPermissions().catch(() => ({}));
   if (perm.display !== 'granted') { S.opts.remind = false; $('sRemind').checked = false; save(); toast('Notifications are off in Settings'); return; }
-  await NOTIF.schedule({notifications: ids.map((id, i) => ({id, title: 'Water break', body: 'Time for a glass of water. Log it in Street Kings.', schedule: {on: {hour: 9 + i * 2, minute: 0}, allowWhileIdle: true}}))}).catch(() => {});
+  await NOTIF.schedule({notifications: ids.map((id, i) => ({id, title: 'Water break', body: 'Time for a glass of water. Log it in WalkWars.', schedule: {on: {hour: 9 + i * 2, minute: 0}, allowWhileIdle: true}}))}).catch(() => {});
   toast('Water reminders on');
 };
 $('sDaily').onchange = async () => {
@@ -1163,7 +1141,7 @@ async function renderCard(s, withMap) {
   const g = c.createLinearGradient(0, 0, 0, Hh); g.addColorStop(0, '#ff9a5c'); g.addColorStop(1, '#f2692a'); c.fillStyle = g; c.fillRect(0, 0, W, Hh);
   c.fillStyle = 'rgba(255,255,255,.07)';
   for (let y = 0; y < Hh; y += 90) for (let x = (y / 90 % 2) * 52; x < W; x += 104) { c.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i + Math.PI / 6; c[i ? 'lineTo' : 'moveTo'](x + 46 * Math.cos(a), y + 46 * Math.sin(a)); } c.closePath(); c.fill(); }
-  c.fillStyle = '#fff'; c.font = `900 54px ${F}`; c.fillText('STREET KINGS', 80, 170);
+  c.fillStyle = '#fff'; c.font = `900 54px ${F}`; c.fillText('WALKWARS', 80, 170);
   c.font = `600 36px ${F}`; c.globalAlpha = .85; c.fillText(new Date(s.t).toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric'}), 80, 225); c.globalAlpha = 1;
   const route = (s.route || []).map(p => L.latLng(p[0], p[1])), hx = (s.hexes || []).map(id => id.split(',').map(Number));
   const corners = []; hx.forEach(([q, r]) => hexPoly(q, r).forEach(p => corners.push(p)));
@@ -1182,7 +1160,7 @@ async function renderCard(s, withMap) {
   const foot = sessFoot(s) + (s.byMode.Cycling || 0);
   const st = [[miOrKm(s.m).toFixed(2), S.units === 'mi' ? 'miles' : 'km'], [fmtTime(s.dur), 'time'], [String(s.zones), 'zones claimed'], [paceTxt(s.dur, foot || s.m), 'avg pace /' + S.units], [num(s.pts), 'points'], [topMode(s), 'mostly']];
   st.forEach(([v, l], i) => { const x = 80 + (i % 3) * 320, y = 1300 + Math.floor(i / 3) * 210; c.fillStyle = '#fff'; c.font = `900 84px ${F}`; c.fillText(v, x, y, 300); c.font = `600 34px ${F}`; c.globalAlpha = .85; c.fillText(l, x, y + 52); c.globalAlpha = 1; });
-  c.fillStyle = '#fff'; c.font = `700 38px ${F}`; c.fillText((S.name || 'Street King') + ' · ' + TEAMS[S.team].name, 80, 1800);
+  c.fillStyle = '#fff'; c.font = `700 38px ${F}`; c.fillText((S.name || 'Walker') + ' · ' + TEAMS[S.team].name, 80, 1800);
   return cv.toDataURL('image/png');
 }
 async function shareCard(s) {
@@ -1191,8 +1169,8 @@ async function shareCard(s) {
   try { url = await renderCard(s, true); } catch (e) { url = await renderCard(s, false); } // map tiles blocked: route-only card
   if (NATIVE && P.Filesystem && P.Share) {
     try {
-      const f = await P.Filesystem.writeFile({path: 'street-kings-share.png', data: url.split(',')[1], directory: 'CACHE'});
-      await P.Share.share({title: 'My Street Kings session', files: [f.uri]}); return;
+      const f = await P.Filesystem.writeFile({path: 'walkwars-share.png', data: url.split(',')[1], directory: 'CACHE'});
+      await P.Share.share({title: 'My WalkWars session', files: [f.uri]}); return;
     } catch (e) { if (String(e && e.message || e).toLowerCase().includes('cancel')) return; }
   }
   $('shareImg').src = url; openM('mShare');
@@ -1267,7 +1245,7 @@ $('oNat').textContent = natLabel();
 $('oNat').onclick = () => pickCountry('Your nationality', cc => { S.nat = cc; $('oNat').textContent = natLabel(); });
 $('oGo').onclick = () => {
   if (!S.nat) S.nat = myNat();
-  S.name = $('oName').value.trim().slice(0, 20) || 'Street King'; S.team = pick; S.onboarded = true; save();
+  S.name = $('oName').value.trim().slice(0, 20) || 'Walker'; S.team = pick; S.onboarded = true; save();
   $('onb').classList.remove('on'); boot2();
 };
 
@@ -1279,12 +1257,12 @@ function boot2() {
   startGPS(); refreshHealth(); hud(); renderHome(); X.boot();
 }
 /* ===================== features ===================== */
-/* Street Kings: raids, challenges, crew wars, seasons, street routes, photo calories, Pro, widget, backup.
+/* WalkWars: raids, challenges, crew wars, seasons, street routes, photo calories, Pro, widget, backup.
    Loaded after app.js and shares its globals. */
 const API = {
   foodPhoto: '',   // AWS Lambda URL for photo calories (see aws/food-photo). Empty until the server is live.
   router: 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/', // free OpenStreetMap walking router
-  reports: ''      // AWS endpoint for reports (photos go to review). Empty until the server is live.
+  reports: SV.url.replace(/\/$/, '') + '/v1/report' // AWS endpoint for reports (photos go to review). Empty until the server is live.
 };
 
 // defaults for new saved fields (run after the saved game loads)
@@ -1311,7 +1289,7 @@ X.onPts = (p) => {
   const after = Math.min(30, Math.floor(S.season.pts / TIER));
   for (let t = before + 1; t <= after; t++) grantTier(t);
 };
-X.onSession = (s) => { scheduleRaidAlerts(); pushWidget(); const t = todayPlan(); if (t && t.type === 'walk' && !dayDone() && (s.activeSec >= t.min * 60 * .8 || (S.opts.test && s.dur >= 60))) setTimeout(() => markDone(dow(), 'walk'), 1200); };
+X.onSession = (s) => { serverSync(true); scheduleRaidAlerts(); pushWidget(); const t = todayPlan(); if (t && t.type === 'walk' && !dayDone() && (s.activeSec >= t.min * 60 * .8 || (S.opts.test && s.dur >= 60))) setTimeout(() => markDone(dow(), 'walk'), 1200); };
 X.afterRaids = () => scheduleRaidAlerts();
 
 /* ================= raid alerts ================= */
@@ -1517,8 +1495,8 @@ function openChal() {
 }
 async function inviteFriend() {
   const code = (S.name || 'KING').replace(/[^a-z]/gi, '').slice(0, 5).toUpperCase() + Math.floor(1000 + hash(S.xp % 97, 3, 7) * 8999);
-  const text = `Join my crew on Street Kings! Walk, run or cycle to claim your streets. My friend code: ${code}`;
-  if (NATIVE && P.Share) { P.Share.share({title: 'Street Kings', text}).catch(() => {}); return; }
+  const text = `Join my crew on WalkWars! Walk, run or cycle to claim your streets. My friend code: ${code}`;
+  if (NATIVE && P.Share) { P.Share.share({title: 'WalkWars', text}).catch(() => {}); return; }
   try { await navigator.clipboard.writeText(text); toast('Invite copied. Friends join when online play launches'); } catch (e) { toast('Your friend code: ' + code); }
 }
 
@@ -1555,16 +1533,16 @@ $('fPhotoIn').onchange = async () => {
   $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>Reading your plate…</b><small class="note">This takes a few seconds.</small></div>`;
   let res = null;
   try {
-    if (API.foodPhoto) {
-      const r = await fetch(API.foodPhoto, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({image: url.split(',')[1]})});
-      res = await r.json();
-    } else if (S.opts.test) {
+    if (serverReady() && await ensureAccount()) {
+      try { res = await api('/v1/food-photo', {image: url.split(',')[1]}); } catch (e) { res = null; }
+    }
+    if (!res && S.opts.test) {
       await new Promise(r => setTimeout(r, 900));
       res = {items: [{name: 'Chicken biryani', serving: '1 plate', kcal: 500}, {name: 'Raita', serving: '1/2 cup', kcal: 50}, {name: 'Papad', serving: '1 piece', kcal: 55}], demo: true};
     }
   } catch (e) { res = null; }
   if (!res || !res.items) {
-    $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>Photo calories aren't live yet</b><small class="note">They switch on when the Street Kings server goes live. For now, search or type the food.</small></div>`;
+    $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>Photo calories aren't live yet</b><small class="note">They switch on when the WalkWars server goes live. For now, search or type the food.</small></div>`;
     return;
   }
   if (!res.items.length) { $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>No food found in that photo</b><small class="note">Try again closer, or search instead.</small></div>`; return; }
@@ -1578,7 +1556,7 @@ function shrink(file, max) {
   return new Promise(res => { const img = new Image(); img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', .8)); URL.revokeObjectURL(img.src); }; img.src = URL.createObjectURL(file); });
 }
 
-/* ================= Street Kings Pro ================= */
+/* ================= WalkWars Pro ================= */
 let proPlans = [{id: 'com.clinkgame.streetkings.pro.yearly', price: '$29.99', per: 'year', trial: '1 week'}, {id: 'com.clinkgame.streetkings.pro.monthly', price: '$3.99', per: 'month', trial: ''}], proSel = 0;
 async function loadPro() {
   if (!(NATIVE && P.SKNative && P.SKNative.proStatus)) return;
@@ -1587,12 +1565,12 @@ async function loadPro() {
 }
 function setPro(on, quiet) {
   const was = !!S.pro; S.pro = !!on; save();
-  if (S.pro && !was) { checkProTiers(); if (!quiet) { toast('Welcome to Street Kings Pro 👑'); buzz('HEAVY'); } }
+  if (S.pro && !was) { checkProTiers(); if (!quiet) { toast('Welcome to WalkWars Pro 👑'); buzz('HEAVY'); } }
   if (cur === 'home') renderHome();
 }
 function openPro(from) {
   const perks = [['camera', 'Photo calories', 'Snap your plate, get the calories. Unlimited (free: 3 a week).'], ['sparkle', 'Every trail colour', 'All shop trails free, plus the Pro season trails.'], ['bolt', 'Free boost every day', 'Double points for 30 minutes, once a day.'], ['crown', 'Pro crown', 'A crown next to your name on every leaderboard.']];
-  $('proBody').innerHTML = S.pro ? `<p class="note" style="margin-top:0">You're Pro. Thanks for backing Street Kings!</p>${perks.map(([i, b, s2]) => `<div class="perk"><span class="pi">${ic(i)}</span><div><b>${b}</b><small>${s2}</small></div></div>`).join('')}<button class="btn ghost wide" id="proManage" style="margin-top:10px">Manage subscription</button>`
+  $('proBody').innerHTML = S.pro ? `<p class="note" style="margin-top:0">You're Pro. Thanks for backing WalkWars!</p>${perks.map(([i, b, s2]) => `<div class="perk"><span class="pi">${ic(i)}</span><div><b>${b}</b><small>${s2}</small></div></div>`).join('')}<button class="btn ghost wide" id="proManage" style="margin-top:10px">Manage subscription</button>`
     : `<p class="note" style="margin-top:0">Everything you use today stays free. No ads, ever. Pro adds:</p>
     ${perks.map(([i, b, s2]) => `<div class="perk"><span class="pi">${ic(i)}</span><div><b>${b}</b><small>${s2}</small></div></div>`).join('')}
     ${proPlans.map((p, i) => `<div class="plan${i === proSel ? ' on' : ''}" data-p="${i}"><div><b>${p.per === 'year' ? 'Yearly' : 'Monthly'} ${p.per === 'year' ? '<span class="tag">SAVE 37%</span>' : ''}</b><small>${p.trial ? p.trial + ' free, then ' : ''}${p.price} a ${p.per}</small></div><span class="pr">${p.price}</span></div>`).join('')}
@@ -1623,7 +1601,7 @@ function proCardHTML() {
     const today2 = dayNum(), used = S.proBoost === today2;
     return used ? '' : `<div class="procard" id="proBoostBtn">${ic('bolt')}<div class="grow"><b>Your free Pro boost</b><small>Double points for 30 minutes. Tap to use it now.</small></div></div>`;
   }
-  return `<div class="procard" id="proOpen">${ic('crown')}<div class="grow"><b>Street Kings Pro</b><small>Photo calories, all trails, a free boost daily.${proPlans[0].trial ? ' First week free.' : ''}</small></div></div>`;
+  return `<div class="procard" id="proOpen">${ic('crown')}<div class="grow"><b>WalkWars Pro</b><small>Photo calories, all trails, a free boost daily.${proPlans[0].trial ? ' First week free.' : ''}</small></div></div>`;
 }
 
 /* ================= Home Screen widget ================= */
@@ -1636,10 +1614,10 @@ function pushWidget() {
 
 /* ================= backup (keeps your data safe when you change phones) ================= */
 $('bBackup').onclick = async () => {
-  const txt = JSON.stringify({app: 'street-kings', v: 1, at: new Date().toISOString(), data: S});
-  const name = 'street-kings-backup-' + dayKey() + '.json';
+  const txt = JSON.stringify({app: 'walkwars', v: 1, at: new Date().toISOString(), data: S});
+  const name = 'walkwars-backup-' + dayKey() + '.json';
   if (NATIVE && P.Filesystem && P.Share) {
-    try { const f = await P.Filesystem.writeFile({path: name, data: btoa(unescape(encodeURIComponent(txt))), directory: 'CACHE'}); await P.Share.share({title: 'Street Kings backup', files: [f.uri]}); return; } catch (e) { if (String(e && e.message || e).toLowerCase().includes('cancel')) return; }
+    try { const f = await P.Filesystem.writeFile({path: name, data: btoa(unescape(encodeURIComponent(txt))), directory: 'CACHE'}); await P.Share.share({title: 'WalkWars backup', files: [f.uri]}); return; } catch (e) { if (String(e && e.message || e).toLowerCase().includes('cancel')) return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], {type: 'application/json'})); a.download = name; a.click(); toast('Backup saved');
 };
@@ -1648,10 +1626,10 @@ $('restoreIn').onchange = async () => {
   const f = $('restoreIn').files[0]; if (!f) return;
   try {
     const j = JSON.parse(await f.text());
-    if (j.app !== 'street-kings' || !j.data || !j.data.own) throw 0;
+    if (!['walkwars', 'street-kings'].includes(j.app) || !j.data || !j.data.own) throw 0;
     if (!confirm(`Restore the backup from ${new Date(j.at).toLocaleDateString()}? This replaces what's on this phone.`)) return;
     Object.keys(S).forEach(k => delete S[k]); Object.assign(S, j.data); save(); setTimeout(() => location.reload(), 400);
-  } catch (e) { toast('That file isn’t a Street Kings backup'); }
+  } catch (e) { toast('That file isn’t a WalkWars backup'); }
 };
 
 /* ================= home + settings ================= */
@@ -1688,7 +1666,7 @@ $('bPro').onclick = () => { $('mSet').classList.remove('on'); openPro('settings'
 const _badges = badgeList;
 badgeList = function () { return _badges().concat([['swords', 'War winner', S.stats.wars >= 1], ['trophy', 'Duelist', S.stats.wins >= 3], ['calendar', 'Season tier 10', (S.season.got || []).includes(10)], ['crown', 'Pro', !!S.pro], ['shield', 'Defender', (S.stats.defended || 0) >= 3]]); };
 
-X.boot = () => loadPro().then(() => { if (cur === 'home') renderHome(); });
+X.boot = () => { loadPro().then(() => { if (cur === 'home') renderHome(); }); setTimeout(() => serverSync(true), 1500); };
 
 /* ===================== weather (free Open-Meteo, no key) ===================== */
 let WX = null; // {t, temp, feels, code, rain, uv, max, min, pop, wind}
@@ -1828,7 +1806,7 @@ function weekPlan(p = S.plan) {
     if (p.days <= 3 && k === 1) type = 'strength';
     if (last) type = 'walk';
     const min = last ? Math.round(p.min * 1.5) : p.min;
-    out.push(type === 'walk' ? {type, title: last ? 'Long ' + walkName.toLowerCase() : walkName, sub: `${min} min as a Street Kings session${p.goal === 'stamina' ? ' · 2 min jog, 2 min walk' : ''}`, min}
+    out.push(type === 'walk' ? {type, title: last ? 'Long ' + walkName.toLowerCase() : walkName, sub: `${min} min as a WalkWars session${p.goal === 'stamina' ? ' · 2 min jog, 2 min walk' : ''}`, min}
       : {type, title: type === 'core' ? 'Core + strength' : 'Full-body strength', sub: `${Math.round(p.min * .7)} min at home, no equipment, then a 10 min walk`, min: Math.round(p.min * .7)});
     k++;
   }
@@ -1933,7 +1911,7 @@ function checkin() {
 
 /* ===================== taking rival zones: HP + finishing task ===================== */
 // Empty zones are claimed instantly. A rival crew's zone has HP: stay inside to wear it down, then finish a quick task to take it.
-const ZONE_LV = id => { const [q, r] = id.split(',').map(Number), h = hash(q, r, weekNum(), 31); return h < 0.05 ? 3 : h < 0.25 ? 2 : 1; };
+const ZONE_LV = id => { if (SV.on && SV.zones[id]) return [1, 2, 3][Math.min(2, SV.zones[id].lv || 0)]; const [q, r] = id.split(',').map(Number), h = hash(q, r, weekNum(), 31); return h < 0.05 ? 3 : h < 0.25 ? 2 : 1; };
 const LV_NAME = ['', 'Zone', 'Walled zone', 'Castle'], LV_HP = [0, 100, 200, 350];
 const DMG = {Walking: 1, Running: 1.2, Cycling: .8, Driving: .35, Idle: .5}; // HP per second inside the zone
 const fast = () => S.opts.test ? 10 : 1; // test mode runs 10x faster
@@ -1978,9 +1956,9 @@ function drawFlags(t) {
   t.flags.forEach((f, i) => L.marker(f, {icon: L.divIcon({className: '', html: `<div class="flag-ico${t.got.includes(i) ? ' got' : ''}"><b>${t.got.includes(i) ? '✓' : '⚑'}</b></div>`, iconSize: [30, 30], iconAnchor: [15, 30]}), zIndexOffset: 900, interactive: false}).addTo(siegeLayer));
 }
 function renderSiege(id, z, crew) {
-  const t = TEAMS[crew] || TEAMS.red, lv = LV_NAME[ZONE_LV(id)];
+  const t = TEAMS[crew] || TEAMS.red, lv = LV_NAME[ZONE_LV(id)], zn = SV.zones[id];
   if (z.hp > 0) {
-    $('siegeBox').innerHTML = `<div class="st"><span>⚔️ Attacking ${esc(t.name)} ${lv.toLowerCase()}</span><small>${Math.ceil(z.hp)}/${z.max} HP</small></div><div class="hp"><i style="width:${z.hp / z.max * 100}%;background:${t.col}"></i></div><div class="tip">Stay inside the zone to wear it down. Walking hits harder than driving.</div>`;
+    $('siegeBox').innerHTML = `<div class="st"><span>⚔️ Attacking ${zn ? esc(zn.n) + (zn.b ? ' 🤖' : '') + '\'s' : esc(t.name)} ${lv.toLowerCase()}</span><small>${Math.ceil(z.hp)}/${z.max} HP</small></div><div class="hp"><i style="width:${z.hp / z.max * 100}%;background:${t.col}"></i></div><div class="tip">Stay inside the zone to wear it down. Walking hits harder than driving.</div>`;
     return;
   }
   const k = z.task, left = Math.max(0, Math.ceil((k.end - Date.now()) / 1000)), mm = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
@@ -1997,7 +1975,7 @@ X.drawAttacks = () => { atkLayer.clearLayers(); activeAttacks().forEach(([id, a]
 X.defend = (id) => {
   const a = S.attacks && S.attacks[id];
   if (!a || a.def || Date.now() >= a.end) return;
-  a.def = true; S.tokens += 20; S.stats.defended = (S.stats.defended || 0) + 1; addPts(20);
+  a.def = true; if (a.server) serverSync(true); S.tokens += 20; S.stats.defended = (S.stats.defended || 0) + 1; addPts(20);
   toast(`Defended! ${TEAMS[a.by].name} backed off. +20 tokens`); buzz('HEAVY'); save(); X.drawAttacks();
 };
 
@@ -2134,10 +2112,144 @@ $('rpSend').onclick = () => {
   const todayN = S.reports.filter(r => dayKey(new Date(r.t)) === dayKey()).length;
   if (todayN <= 3) { S.tokens += 5; addPts(5); }
   rtCache = null; S.rtGeo = null; save(); drawTokens(); drawRoute();
-  if (API.reports) fetch(API.reports, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...rep2, photo: rp.photo})}).catch(() => {});
+  if (serverReady()) ensureAccount().then(okk => okk && api('/v1/report', {...rep2, photo: rp.photo}).then(() => { rep2.status = 'sent'; save(); }).catch(() => {}));
   $('mReport').classList.remove('on'); buzz('MEDIUM');
   toast(todayN <= 3 ? 'Thanks! Spot hidden. +5 tokens now, +25 when confirmed' : 'Thanks! Spot hidden. (Daily report reward used up)');
 };
+
+/* ===================== the WalkWars server: accounts, shared zones, computer players, leaderboards ===================== */
+const serverReady = () => SV.url && !SV.url.includes('SERVER_URL_HERE');
+async function api(path, body, method) {
+  const ctl = new AbortController(); setTimeout(() => ctl.abort(), 9000);
+  const r = await fetch(SV.url.replace(/\/$/, '') + path, {method: method || (body ? 'POST' : 'GET'), headers: {'content-type': 'application/json', ...(S.acct ? {authorization: 'Bearer ' + S.acct.token} : {})}, body: body ? JSON.stringify(body) : undefined, signal: ctl.signal});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && S.acct) { S.acct = null; save(); }
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+const herePos = () => realPos || (S.realPos ? {lat: S.realPos[0], lng: S.realPos[1]} : null) || (S.opts.test && me ? {lat: me.lat, lng: me.lng} : null);
+let regBusy = false;
+async function ensureAccount() {
+  if (S.acct || regBusy || !serverReady() || !S.onboarded) return !!S.acct;
+  const p = herePos(); if (!p) return false;
+  regBusy = true;
+  try {
+    const r = await api('/v1/register', {name: S.name, cc: myNat(), crew: S.team, lat: p.lat, lng: p.lng});
+    S.acct = {id: r.id, token: r.token}; save();
+    if (r.seeded) setTimeout(() => toast(`${r.seeded} players are out walking near you. Go get them!`), 800);
+  } catch (e) {}
+  regBusy = false; return !!S.acct;
+}
+X.onClaim = ((orig) => (id, p) => { orig && orig(id, p); (S.claimQ ||= []).push(id); if (S.claimQ.length > 300) S.claimQ = S.claimQ.slice(-300); })(X.onClaim);
+let syncBusy = false, lastSync = 0;
+async function serverSync(force) {
+  if (syncBusy || !serverReady()) return;
+  if (!force && Date.now() - lastSync < 45000) return;
+  if (!await ensureAccount()) return;
+  const p = herePos(); if (!p) return;
+  syncBusy = true; lastSync = Date.now();
+  const claims = (S.claimQ || []).slice(0, 80), defend = Object.entries(S.attacks || {}).filter(([, a]) => a.server && a.def && !a.sent).map(([h]) => h);
+  try {
+    const r = await api('/v1/sync', {lat: p.lat, lng: p.lng, claims, defend, weekPts: S.week.pts, name: S.name, crew: S.team, cc: myNat(), areaCC: hereCC(), pro: !!S.pro});
+    S.claimQ = (S.claimQ || []).slice(claims.length);
+    defend.forEach(h => { if (S.attacks[h]) S.attacks[h].sent = true; });
+    SV.on = true;
+    // zones other players took from you
+    if (r.lost && r.lost.length) {
+      r.lost.forEach(l => { delete S.own[l.h]; delete S.zl[l.h]; });
+      const by = r.lost[0].by, n = r.lost.length;
+      toast(`${by}${r.lost.length > 1 && r.lost.some(l => l.by !== by) ? ' and others' : ''} took ${n} of your zone${n > 1 ? 's' : ''}. Take ${n > 1 ? 'them' : 'it'} back!`); buzz('HEAVY');
+      redrawAllOwn();
+    }
+    // attacks on your zones (defend by walking through before they end)
+    const live = {}; (r.attacks || []).forEach(a => { live[a.h] = 1; const cur = S.attacks[a.h]; if (!cur || !cur.server) S.attacks[a.h] = {by: a.c, byName: a.by, start: Date.now(), end: a.end, def: false, server: true}; });
+    for (const [h, a] of Object.entries(S.attacks || {})) if (a.server && !live[h] && !a.def) delete S.attacks[h];
+    save(); X.drawAttacks && X.drawAttacks();
+    loadZones(true);
+    if (cur === 'home') renderHome(); if (cur === 'rank') renderRank();
+  } catch (e) { SV.on = SV.on && navigator.onLine; }
+  syncBusy = false;
+}
+const tileKey = (q, r) => Math.floor(q / 32) + '_' + Math.floor(r / 32);
+let zonesBusy = false;
+async function loadZones(force) {
+  if (!serverReady() || !S.acct || zonesBusy || map.getZoom() < 13) return;
+  const b = map.getBounds(), [q1, r1] = hexAt(proj(b.getNorthWest())), [q2, r2] = hexAt(proj(b.getSouthEast())), [q3, r3] = hexAt(proj(b.getNorthEast())), [q4, r4] = hexAt(proj(b.getSouthWest()));
+  const qs = [q1, q2, q3, q4], rs = [r1, r2, r3, r4], want = [];
+  for (let tx = Math.floor(Math.min(...qs) / 32); tx <= Math.floor(Math.max(...qs) / 32); tx++) for (let ty = Math.floor(Math.min(...rs) / 32); ty <= Math.floor(Math.max(...rs) / 32); ty++) { const k = tx + '_' + ty; if (force || !SV.tiles[k] || Date.now() - SV.tiles[k] > 90000) want.push(k); }
+  if (!want.length || want.length > 30) return;
+  zonesBusy = true;
+  try {
+    const r = await api('/v1/zones?tiles=' + want.join(','));
+    want.forEach(k => { SV.tiles[k] = Date.now(); for (const h in SV.zones) { const [q, rr] = h.split(',').map(Number); if (tileKey(q, rr) === k) delete SV.zones[h]; } });
+    for (const z of r.zones) {
+      SV.zones[z.h] = z;
+      if (z.o === S.acct.id && !S.own[z.h]) { S.own[z.h] = z.ts; }      // zone you own on the server (e.g. from another phone)
+      if (z.o !== S.acct.id && S.own[z.h] && z.ts > S.own[z.h]) delete S.own[z.h]; // someone took it after you
+    }
+    SV.on = true; drawRivals(); redrawAllOwn();
+  } catch (e) {}
+  zonesBusy = false;
+}
+map.on('moveend', () => loadZones());
+setInterval(() => serverSync(), 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) serverSync(true); });
+
+/* ---------- leaderboard data: from the server when online, otherwise local computer players ---------- */
+async function loadBoard(scope, cc) {
+  if (!serverReady() || !S.acct) return null;
+  try { const r = await api(`/v1/leaderboard?scope=${scope}${cc ? '&cc=' + cc : ''}`); SV.lb[scope + (cc || '')] = {...r, t: Date.now()}; return r; } catch (e) { return null; }
+}
+function boardRows(scope) {
+  const k = scope + (scope === 'country' ? (S.rkCountry || hereCC()) : ''), sv = SV.lb[k];
+  if (sv && Date.now() - sv.t < 5 * 6e4) {
+    const rows = sv.rows.map(r => ({n: r.n, cc: r.cc, c: r.c, p: r.p, b: r.b, pro: r.pro, me: S.acct && r.id === S.acct.id}));
+    if (sv.me && sv.me.rank && !rows.some(r => r.me) && sv.me.rank <= rows.length + 1) rows.splice(sv.me.rank - 1, 0, {n: S.name, cc: myNat(), c: S.team, p: S.week.pts, me: true, pro: S.pro});
+    return {rows, rank: sv.me ? sv.me.rank : 0, size: sv.size, bots: rows.filter(r => r.b).length, live: true};
+  }
+  const lb = leaderboard(scope);
+  const rows = lb.pl.map(p => ({n: p.n, cc: p.cc, c: p.t, p: p.p, b: !p.me, me: !!p.me, pro: p.me && S.pro}));
+  if (scope === 'area' && lb.me && !rows.some(r => r.me)) rows.push({n: S.name, cc: myNat(), c: S.team, p: S.week.pts, me: true, pro: S.pro});
+  return {rows, rank: lb.rank, size: lb.size, bots: rows.filter(r => r.b).length, live: false};
+}
+function renderRank() {
+  $('weekLbl').textContent = 'Week of ' + weekStart().toLocaleDateString(undefined, {month: 'long', day: 'numeric'}) + ' · resets Monday';
+  $$('#rkScope button').forEach(b => b.classList.toggle('on', b.dataset.sc === S.rkScope));
+  const country = S.rkCountry || hereCC();
+  $('rkPlace').innerHTML = S.rkScope === 'area' ? `<span>📍 ${esc(hereName())}<small>Players around you this week</small></span>`
+    : S.rkScope === 'country' ? `<span>${flag(country)} ${esc(CNAME[country] || country)}<small>Everyone in this country</small></span><button id="rkPick">Change</button>`
+    : `<span>🌍 Whole world<small>Everyone, every country</small></span>`;
+  if ($('rkPick')) $('rkPick').onclick = () => pickCountry('Pick a country', cc => { S.rkCountry = cc; save(); renderRank(); loadBoard('country', cc).then(() => renderRank()); });
+  const B = boardRows(S.rkScope), rows = B.rows, meI = rows.findIndex(r => r.me);
+  const rank = meI >= 0 ? meI + 1 : B.rank;
+  // chase card: who you're chasing and who's chasing you
+  const above = meI > 0 ? rows[meI - 1] : (meI < 0 && rank > 1 ? rows[rows.length - 1] : null), below = meI >= 0 && meI < rows.length - 1 ? rows[meI + 1] : null;
+  $('chase').innerHTML = rank ? `<div class="rk">#${num(rank)}<small>this week</small></div><div class="of">of ${num(B.size || rows.length)} players · ${num(S.week.pts)} pts${B.live ? ' · <span class="online">live</span>' : ''}</div>
+    <div class="tgt">${above ? `<div><span class="up">▲ Next to pass</span><b>${flag(above.cc)} ${esc(above.n)}${above.b ? ' 🤖' : ''}</b>${num(Math.max(1, above.p - S.week.pts + 1))} pts to go</div>` : `<div><span class="up">👑 You're on top</span><b>Hold the lead</b>Keep moving</div>`}
+    ${below ? `<div><span class="dn">▼ Chasing you</span><b>${flag(below.cc)} ${esc(below.n)}${below.b ? ' 🤖' : ''}</b>${num(Math.max(0, S.week.pts - below.p))} pts behind</div>` : ''}</div>`
+    : `<div class="rk" style="font-size:30px">Not ranked here</div><div class="of">You show up in ${esc(CNAME[hereCC()] || 'your country')}.</div>`;
+  // crew bar
+  const tot = Math.max(1, viewCounts.orange + viewCounts.red + viewCounts.blue);
+  $('crewBar').innerHTML = Object.keys(TEAMS).map(k => `<i style="width:${viewCounts[k] / tot * 100}%;background:${TEAMS[k].col}" title="${esc(TEAMS[k].name)}"></i>`).join('');
+  // hex ladder: top 10, then a gap, then the rows around you
+  const show = new Set(rows.slice(0, 10).map((_, i) => i)); if (meI >= 0) for (let i = meI - 2; i <= meI + 2; i++) if (i >= 0 && i < rows.length) show.add(i);
+  let html = '', prev = -1;
+  [...show].sort((a, b) => a - b).forEach(i => {
+    const r = rows[i]; if (prev >= 0 && i > prev + 1) html += '<div class="gap">• • •</div>'; prev = i;
+    html += `<div class="rung${r.me ? ' me' : ''}${i < 3 ? ' top3' : ''}"><span class="hx" style="background:${TEAMS[r.c] ? TEAMS[r.c].col : '#888'}">${i === 0 ? '👑' : i + 1}</span><div class="who"><b>${flagHTML(r.cc)}${esc(r.n)}${r.me ? ' (you)' : ''}${r.pro ? ' 👑' : ''}${r.b ? ' <span class="bot" title="Computer player">🤖</span>' : ''}</b><small>${esc(TEAMS[r.c] ? TEAMS[r.c].name : '')}</small></div><span class="pt">${num(r.p)}<small>pts</small></span></div>`;
+  });
+  $('ladder').innerHTML = html;
+  $('botNote').textContent = B.bots ? 'Includes computer players (🤖) until your area fills up with real players.' : '';
+  drawRivals();
+  $('crews').innerHTML = Object.entries(TEAMS).map(([k, t]) => `<div class="crew"><span class="ico" style="background:${t.col};color:#fff">${ic(t.icon)}</span><div class="grow"><b>${esc(t.name)}</b>${k === S.team ? ' <span class="note">· your crew</span>' : ''}<div class="bar"><i style="width:${viewCounts[k] / tot * 100}%;background:${t.col}"></i></div></div><b>${num(viewCounts[k])}</b></div>`).join('');
+  // refresh from the server in the background
+  const key = S.rkScope + (S.rkScope === 'country' ? country : ''), sv = SV.lb[key];
+  if (serverReady() && S.acct && (!sv || Date.now() - sv.t > 60000) && !renderRank.busy) { renderRank.busy = true; loadBoard(S.rkScope, S.rkScope === 'country' ? country : '').then(r => { renderRank.busy = false; if (r && cur === 'rank') renderRank(); }); }
+}
+function homeRankHTML() {
+  const B = boardRows('area'), meI = B.rows.findIndex(r => r.me), rank = meI >= 0 ? meI + 1 : B.rank, above = meI > 0 ? B.rows[meI - 1] : (meI < 0 && rank > 1 ? B.rows[B.rows.length - 1] : null);
+  return `<h3>Leaderboard <a id="hrAll">See all</a></h3><div class="hrank2"><span class="hx">#${rank || '–'}</span><div class="grow"><b>${above ? `${num(Math.max(1, above.p - S.week.pts + 1))} pts to pass ${flag(above.cc)} ${esc(above.n)}${above.b ? ' 🤖' : ''}` : 'You lead your area 👑'}</b><small>📍 ${esc(hereName())} · this week${B.live ? ' · live' : ''}</small></div></div>`;
+}
 
 async function boot() {
   let st = null;
@@ -2151,6 +2263,6 @@ async function boot() {
   if (!S.onboarded) { renderPick(); $('onb').classList.add('on'); }
   else boot2();
 }
-window.__sk.X = X; window.__sk.openReport = openReport; window.__sk.isDark = isDark; window.__sk.parkOpen = parkOpen; window.__sk.sunTimes = sunTimes; window.__sk.nightAdjust = nightAdjust; window.__sk.inPoly = inPoly; window.__sk.rivalOf = rivalOf; window.__sk.hexId = hexId; window.__sk.hexCenter = hexCenter; window.__sk.startSession = startSession; window.__sk.stopSession = stopSession; window.__sk.runRaids = runRaids; window.__sk.siegeState = siegeState; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
+window.__sk.X = X; window.__sk.SV = SV; window.__sk.herePos = herePos; window.__sk.ensureAccount = ensureAccount; window.__sk.serverSync = serverSync; window.__sk.boardRows = boardRows; window.__sk.openReport = openReport; window.__sk.isDark = isDark; window.__sk.parkOpen = parkOpen; window.__sk.sunTimes = sunTimes; window.__sk.nightAdjust = nightAdjust; window.__sk.inPoly = inPoly; window.__sk.rivalOf = rivalOf; window.__sk.hexId = hexId; window.__sk.hexCenter = hexCenter; window.__sk.startSession = startSession; window.__sk.stopSession = stopSession; window.__sk.runRaids = runRaids; window.__sk.siegeState = siegeState; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
 boot();
 })();

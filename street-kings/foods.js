@@ -1,4 +1,4 @@
-/* Street Kings food list: typical calories per serving.
+/* WalkWars food list: typical calories per serving.
    Figures are averages from USDA FoodData Central portions and published calorie charts
    (home-style portions; restaurant plates are often bigger). [name, serving, kcal] */
 window.FOODS = {
