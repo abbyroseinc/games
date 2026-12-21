@@ -92,7 +92,7 @@ const boostX = () => S.boost.x2 > Date.now() ? 2 : 1;
 const magnetOn = () => S.boost.mag > Date.now();
 const paceTxt = (sec, m) => { if (m < 30 || sec <= 0) return '--'; const per = sec / miOrKm(m); if (per > 3600) return '--'; return Math.floor(per / 60) + ':' + pad(Math.round(per % 60)); };
 const initial = n => (String(n || '?').trim()[0] || '?').toUpperCase();
-const avatar = (name, team) => `<span class="av" style="background:${TEAMS[team].col}">${esc(initial(name))}</span>`;
+const avatar = (name, team, av) => `<span class="av avimg">${AV.svg(av || AV.forName(name), TEAMS[team] ? TEAMS[team].col : '#888')}</span>`;
 const topMode = s => { const t = Object.entries(s.byMode || {}).sort((a, b) => b[1] - a[1])[0]; return t ? t[0] : 'Idle'; };
 function openM(id) { $(id).classList.add('on'); }
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) m.classList.remove('on'); }));
@@ -106,17 +106,53 @@ function ringSvg(size, stroke, frac, col, track = '#f0efec') {
 const DEFAULT = [40.334, -74.600];
 const map = L.map('map', {zoomControl: false, attributionControl: true, preferCanvas: true, maxZoom: 19, minZoom: 3}).setView(DEFAULT, 16);
 const renderer = L.canvas({padding: .3}), svgR = L.svg({padding: .5});
-const streetL = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-  {maxZoom: 19, maxNativeZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO'});
+// Backup street map (used only until Apple Maps loads, e.g. on the web or offline)
+const streetL = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  {maxZoom: 19, maxNativeZoom: 19, attribution: '© OpenStreetMap contributors'});
 const satL = L.layerGroup([
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, maxNativeZoom: 19, attribution: 'Imagery © Esri'}),
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, maxNativeZoom: 19})
 ]);
 streetL.addTo(map);
 let isSat = false;
+/* ---------------- Apple Maps underneath our layers ----------------
+   Apple's map (MapKit JS) draws the streets/satellite; our zones, coins and trails stay on top, kept exactly aligned. */
+let MK = null, sdMK = null;
+function mkRect(lm) {
+  const sz = lm.getSize(); if (!sz.x || !sz.y) return null;
+  const f = ll => ({x: (ll.lng + 180) / 360, y: (1 - Math.log(Math.tan(Math.PI / 4 + ll.lat * Math.PI / 360)) / Math.PI) / 2});
+  const a = f(lm.containerPointToLatLng([0, 0])), b = f(lm.containerPointToLatLng([sz.x, sz.y]));
+  return new mapkit.MapRect(a.x, a.y, b.x - a.x, b.y - a.y);
+}
+function mkAttach(lm) {
+  const host = lm.getContainer(), div = document.createElement('div');
+  div.className = 'mk-under'; host.insertBefore(div, host.firstChild);
+  const mk = new mapkit.Map(div, {isRotationEnabled: false, isScrollEnabled: false, isZoomEnabled: false, showsCompass: mapkit.FeatureVisibility.Hidden, showsMapTypeControl: false, showsZoomControl: false, showsUserLocationControl: false, showsScale: mapkit.FeatureVisibility.Hidden, mapType: isSat ? mapkit.Map.MapTypes.Hybrid : mapkit.Map.MapTypes.Standard, padding: new mapkit.Padding(0, 0, 0, 0)});
+  const sync = () => { const r = mkRect(lm); if (r) mk.setVisibleMapRectAnimated ? mk.setVisibleMapRectAnimated(r, false) : (mk.visibleMapRect = r); };
+  lm._zoomAnimated = false; lm.options.zoomAnimation = false; lm.options.fadeAnimation = false; // pinch zoom updates every frame so the two maps stay together
+  lm.on('move zoom resize viewreset', sync); host.classList.add('mk-on'); sync();
+  return mk;
+}
+let mkLoading = false;
+async function startAppleMaps() {
+  if (MK || mkLoading || !serverReady() || !S.acct) return;
+  mkLoading = true;
+  try {
+    const first = await api('/v1/mapkit-token'); if (!first.token) throw 0; // server not set up yet: keep the backup map
+    if (!window.mapkit) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.core.js'; sc.crossOrigin = 'anonymous'; sc.dataset.libraries = 'map,overlays,annotations'; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); setTimeout(no, 12000); });
+    await new Promise(ok => { if (mapkit.loadedLibraries && mapkit.loadedLibraries.length) ok(); else mapkit.addEventListener('load', ok); setTimeout(ok, 4000); });
+    let used = false;
+    mapkit.init({authorizationCallback: done => { if (!used) { used = true; done(first.token); } else api('/v1/mapkit-token').then(r => done(r.token)).catch(() => {}); }});
+    mapkit.addEventListener('error', () => { if (MK) { MK.destroy && MK.destroy(); document.querySelectorAll('.mk-under').forEach(d => d.remove()); map.getContainer().classList.remove('mk-on'); MK = null; (isSat ? satL : streetL).addTo(map); } });
+    MK = mkAttach(map);
+    map.removeLayer(streetL); map.removeLayer(satL);
+  } catch (e) {}
+  mkLoading = false;
+}
 $('bLayer').onclick = () => {
   isSat = !isSat;
-  if (isSat) { map.removeLayer(streetL); satL.addTo(map); } else { map.removeLayer(satL); streetL.addTo(map); }
+  if (MK) MK.mapType = isSat ? mapkit.Map.MapTypes.Hybrid : mapkit.Map.MapTypes.Standard;
+  else if (isSat) { map.removeLayer(streetL); satL.addTo(map); } else { map.removeLayer(satL); streetL.addTo(map); }
   $('bLayer').classList.toggle('on', isSat); toast(isSat ? 'Satellite view' : 'Map view');
 };
 
@@ -378,7 +414,8 @@ function hud() {
   const l = lvlOf(S.xp), t = TEAMS[S.team];
   $('wTok').textContent = num(S.tokens); $('wZone').textContent = num(Object.keys(S.own).length);
   $('wHexP').setAttribute('fill', t.col);
-  $('hAv').firstChild.textContent = initial(S.name); $('hAv').style.background = t.col; $('hLv').textContent = l;
+  if (!$('hAv').querySelector('.avsvg') || $('hAv').dataset.av !== avEnc(S.av) + S.team) { $('hAv').innerHTML = AV.svg(S.av, t.col) + `<span class="lv" id="hLv">${l}</span>`; $('hAv').dataset.av = avEnc(S.av) + S.team; $('hAv').classList.add('avimg'); }
+  $('hLv').textContent = l;
   $('hName').textContent = S.name || 'Walker';
   if (sess) {
     const el = (Date.now() - sess.t0) / 1000, foot = sessFoot(sess) + (sess.byMode.Cycling || 0);
@@ -902,7 +939,7 @@ function badgeList() {
 }
 function renderProfile() {
   const l = lvlOf(S.xp), t = TEAMS[S.team];
-  $('ppAv').textContent = initial(S.name); $('ppAv').style.background = t.col;
+  $('ppAv').innerHTML = AV.svg(S.av, t.col); $('ppAv').classList.add('avimg');
   $('ppName').textContent = S.name || 'Walker'; $('ppCrew').textContent = t.name + ' · Level ' + l;
   $('ppXp').style.width = ((S.xp - xpFor(l)) / (xpFor(l + 1) - xpFor(l)) * 100) + '%';
   $('ppXpTxt').textContent = `${num(S.xp - xpFor(l))} / ${num(xpFor(l + 1) - xpFor(l))} XP to level ${l + 1}`;
@@ -1081,7 +1118,8 @@ function openSession(s) {
   setTimeout(() => {
     if (!sdMap) {
       sdMap = L.map('sdMap', {zoomControl: false, attributionControl: false, dragging: true, scrollWheelZoom: false});
-      sdTiles().addTo(sdMap); sdLayer = L.layerGroup().addTo(sdMap);
+      if (MK) sdMK = mkAttach(sdMap); else sdTiles().addTo(sdMap);
+      sdLayer = L.layerGroup().addTo(sdMap);
     }
     sdMap.invalidateSize(); sdLayer.clearLayers();
     const col = TEAMS[S.team].col;
@@ -1118,6 +1156,14 @@ async function drawMapBox(c, box, lls, withMap) {
   const T = ll => { const p = map.project(ll, z); return [p.x - ox + box.x, p.y - oy + box.y]; };
   c.save(); rr(c, box.x, box.y, box.w, box.h, 48); c.clip();
   c.fillStyle = '#ecebe7'; c.fillRect(box.x, box.y, box.w, box.h);
+  if (withMap && MK) {
+    try {
+      const nw = map.unproject([ox, oy], z), se = map.unproject([ox + box.w, oy + box.h], z), mid = map.unproject([ox + box.w / 2, oy + box.h / 2], z);
+      const r = await api(`/v1/snapshot?lat=${mid.lat}&lng=${mid.lng}&slat=${nw.lat - se.lat}&slng=${se.lng - nw.lng}&w=${Math.round(box.w / 2)}&h=${Math.round(box.h / 2)}&t=${isSat ? 'satellite' : 'standard'}`);
+      const im = await loadImg(r.url); if (im) c.drawImage(im, box.x, box.y, box.w, box.h);
+    } catch (e) {}
+    withMap = false;
+  }
   if (withMap) {
     const src = isSat ? satL.getLayers()[0] : streetL;
     if (src._url) {
@@ -1267,6 +1313,7 @@ const API = {
 
 // defaults for new saved fields (run after the saved game loads)
 X.init = () => {
+  S.av ||= AV.random(); S.owned ||= []; S.packs ||= [];
   S.ch ||= []; S.war ||= {}; S.season ||= {}; S.seasonTrails ||= []; S.stats ||= {zones: 0, wins: 0, losses: 0, wars: 0};
   S.photo ||= {wk: '', n: 0}; S.proBoost ||= 0;
   if (S.opts.raids == null) S.opts.raids = true;
@@ -1561,6 +1608,7 @@ let proPlans = [{id: 'com.clinkgame.streetkings.pro.yearly', price: '$29.99', pe
 async function loadPro() {
   if (!(NATIVE && P.SKNative && P.SKNative.proStatus)) return;
   try { const st = await P.SKNative.proStatus(); setPro(!!st.pro, true); } catch (e) {}
+  try { if (P.SKNative.entitlements) { const r = await P.SKNative.entitlements(); syncEntitlements(r.ids || []); } } catch (e) {}
   try { const r = await P.SKNative.proProducts(); if (r.products && r.products.length) proPlans = proPlans.map(pl => { const p = r.products.find(x => x.id === pl.id); return p ? {...pl, price: p.price, trial: p.trial || pl.trial} : pl; }); } catch (e) {}
 }
 function setPro(on, quiet) {
@@ -2150,10 +2198,10 @@ async function serverSync(force) {
   syncBusy = true; lastSync = Date.now();
   const claims = (S.claimQ || []).slice(0, 80), defend = Object.entries(S.attacks || {}).filter(([, a]) => a.server && a.def && !a.sent).map(([h]) => h);
   try {
-    const r = await api('/v1/sync', {lat: p.lat, lng: p.lng, claims, defend, weekPts: S.week.pts, name: S.name, crew: S.team, cc: myNat(), areaCC: hereCC(), pro: !!S.pro});
+    const r = await api('/v1/sync', {lat: p.lat, lng: p.lng, claims, defend, weekPts: S.week.pts, name: S.name, crew: S.team, cc: myNat(), areaCC: hereCC(), pro: !!S.pro, av: avEnc(S.av)});
     S.claimQ = (S.claimQ || []).slice(claims.length);
     defend.forEach(h => { if (S.attacks[h]) S.attacks[h].sent = true; });
-    SV.on = true;
+    SV.on = true; startAppleMaps();
     // zones other players took from you
     if (r.lost && r.lost.length) {
       r.lost.forEach(l => { delete S.own[l.h]; delete S.zl[l.h]; });
@@ -2203,7 +2251,7 @@ async function loadBoard(scope, cc) {
 function boardRows(scope) {
   const k = scope + (scope === 'country' ? (S.rkCountry || hereCC()) : ''), sv = SV.lb[k];
   if (sv && Date.now() - sv.t < 5 * 6e4) {
-    const rows = sv.rows.map(r => ({n: r.n, cc: r.cc, c: r.c, p: r.p, b: r.b, pro: r.pro, me: S.acct && r.id === S.acct.id}));
+    const rows = sv.rows.map(r => ({n: r.n, cc: r.cc, c: r.c, p: r.p, b: r.b, pro: r.pro, av: r.av, me: S.acct && r.id === S.acct.id}));
     if (sv.me && sv.me.rank && !rows.some(r => r.me) && sv.me.rank <= rows.length + 1) rows.splice(sv.me.rank - 1, 0, {n: S.name, cc: myNat(), c: S.team, p: S.week.pts, me: true, pro: S.pro});
     return {rows, rank: sv.me ? sv.me.rank : 0, size: sv.size, bots: rows.filter(r => r.b).length, live: true};
   }
@@ -2232,11 +2280,12 @@ function renderRank() {
   const tot = Math.max(1, viewCounts.orange + viewCounts.red + viewCounts.blue);
   $('crewBar').innerHTML = Object.keys(TEAMS).map(k => `<i style="width:${viewCounts[k] / tot * 100}%;background:${TEAMS[k].col}" title="${esc(TEAMS[k].name)}"></i>`).join('');
   // hex ladder: top 10, then a gap, then the rows around you
-  const show = new Set(rows.slice(0, 10).map((_, i) => i)); if (meI >= 0) for (let i = meI - 2; i <= meI + 2; i++) if (i >= 0 && i < rows.length) show.add(i);
+  renderPodium(rows);
+  const show = new Set(rows.slice(3, 10).map((_, i) => i + 3)); if (meI >= 3) for (let i = meI - 2; i <= meI + 2; i++) if (i >= 3 && i < rows.length) show.add(i);
   let html = '', prev = -1;
   [...show].sort((a, b) => a - b).forEach(i => {
     const r = rows[i]; if (prev >= 0 && i > prev + 1) html += '<div class="gap">• • •</div>'; prev = i;
-    html += `<div class="rung${r.me ? ' me' : ''}${i < 3 ? ' top3' : ''}"><span class="hx" style="background:${TEAMS[r.c] ? TEAMS[r.c].col : '#888'}">${i === 0 ? '👑' : i + 1}</span><div class="who"><b>${flagHTML(r.cc)}${esc(r.n)}${r.me ? ' (you)' : ''}${r.pro ? ' 👑' : ''}${r.b ? ' <span class="bot" title="Computer player">🤖</span>' : ''}</b><small>${esc(TEAMS[r.c] ? TEAMS[r.c].name : '')}</small></div><span class="pt">${num(r.p)}<small>pts</small></span></div>`;
+    html += `<div class="rung${r.me ? ' me' : ''}"><span class="rnk">${i + 1}</span><span class="ravt">${AV.svg(rowAv(r), TEAMS[r.c] ? TEAMS[r.c].col : '#888')}</span><div class="who"><b>${flagHTML(r.cc)}${esc(r.n)}${r.me ? ' (you)' : ''}${r.pro ? ' 👑' : ''}${r.b ? ' <span class="bot" title="Computer player">🤖</span>' : ''}</b><small>${esc(TEAMS[r.c] ? TEAMS[r.c].name : '')}</small></div><span class="pt">${num(r.p)}<small>pts</small></span></div>`;
   });
   $('ladder').innerHTML = html;
   $('botNote').textContent = B.bots ? 'Includes computer players (🤖) until your area fills up with real players.' : '';
@@ -2251,6 +2300,91 @@ function homeRankHTML() {
   return `<h3>Leaderboard <a id="hrAll">See all</a></h3><div class="hrank2"><span class="hx">#${rank || '–'}</span><div class="grow"><b>${above ? `${num(Math.max(1, above.p - S.week.pts + 1))} pts to pass ${flag(above.cc)} ${esc(above.n)}${above.b ? ' 🤖' : ''}` : 'You lead your area 👑'}</b><small>📍 ${esc(hereName())} · this week${B.live ? ' · live' : ''}</small></div></div>`;
 }
 
+/* ===================== avatars + wardrobe (skins) ===================== */
+const avEnc = a => [a.s, a.h, a.c, a.hat, a.top, a.x].join('.');
+const avDec = s => { if (!s || typeof s !== 'string') return null; const p = s.split('.'); if (p.length !== 6) return null; return {s: +p[0] || 0, h: p[1], c: +p[2] || 0, hat: AV.ITEMS[p[3]] ? p[3] : 'none', top: AV.ITEMS[p[4]] ? p[4] : 'tee', x: AV.ITEMS[p[5]] ? p[5] : 'nox'}; };
+function owns(id) {
+  const it = AV.ITEMS[id]; if (!it) return false;
+  const kind = it[2];
+  if (kind === 'free' || (S.owned || []).includes(id)) return true;
+  if (kind === 'pro') return !!S.pro;
+  if (kind === 'season') return (S.season.got || []).includes(it[3]);
+  if (kind.startsWith('pack:')) return (S.packs || []).includes(kind.slice(5));
+  return false;
+}
+let wDraft = null, wCat = 'look';
+function openWardrobe() { wDraft = {...S.av}; wCat = 'look'; renderWardrobe(); openM('mWard'); }
+function priceTag(id) {
+  const it = AV.ITEMS[id], k = it[2];
+  if (owns(id)) return k === 'free' ? '<span class="tag free">Free</span>' : '';
+  if (k === 'tokens') return `<span class="tag">🪙${it[3]}</span>`;
+  if (k === 'pro') return '<span class="tag pro">PRO</span>';
+  if (k === 'season') return `<span class="tag season">Tier ${it[3]}</span>`;
+  if (k.startsWith('pack:')) return `<span class="tag pack">${AV.PACKS[k.slice(5)].price}</span>`;
+  return '';
+}
+function renderWardrobe() {
+  const crew = TEAMS[S.team].col;
+  $('wPreview').innerHTML = AV.svg(wDraft, crew, {bg: false, full: true});
+  $$('#wCats button').forEach(b => { b.classList.toggle('on', b.dataset.c === wCat); b.onclick = () => { wCat = b.dataset.c; renderWardrobe(); }; });
+  let html = '';
+  if (wCat === 'look') {
+    html += AV.SKIN.map((c, i) => `<div class="witem${wDraft.s === i ? ' on' : ''}" data-k="s" data-v="${i}"><div class="swatch" style="background:${c}"></div><small>Skin ${i + 1}</small></div>`).join('');
+    html += AV.HAIR.map(hs => `<div class="witem${wDraft.h === hs ? ' on' : ''}" data-k="h" data-v="${hs}"><div class="wi">${AV.svg({...wDraft, h: hs, hat: 'none'}, crew, {bg: false})}</div><small>${hs[0].toUpperCase() + hs.slice(1)}</small></div>`).join('');
+    html += AV.HAIRC.map((c, i) => `<div class="witem${wDraft.c === i ? ' on' : ''}" data-k="c" data-v="${i}"><div class="swatch" style="background:${c}"></div><small>Hair ${i + 1}</small></div>`).join('');
+  } else if (wCat === 'packs') {
+    html += Object.entries(AV.PACKS).map(([k, p]) => `<div class="packcard"><div class="pkav">${p.items.slice(0, 3).map(id => `<div>${AV.svg({...wDraft, [AV.ITEMS[id][1]]: id}, crew)}</div>`).join('')}</div><div class="grow"><b>${esc(p.name)}</b><small class="note">${p.items.map(id => AV.ITEMS[id][0]).join(', ')}</small></div>${(S.packs || []).includes(k) ? '<b class="note">Owned</b>' : `<button class="btn small" data-pack="${k}">${p.price}</button>`}</div>`).join('');
+    html += `<div class="packcard" style="background:var(--card2)"><div class="grow" style="margin-left:0"><b>Skins are for looks only</b><small class="note">They never give extra points. Bought something on another phone? Restore below.</small></div><button class="btn ghost small" id="wRestore">Restore</button></div>`;
+  } else {
+    html += Object.entries(AV.ITEMS).filter(([, it]) => it[1] === wCat).map(([id, it]) => `<div class="witem${wDraft[wCat] === id ? ' on' : ''}${owns(id) ? '' : ' locked'}" data-k="${wCat}" data-v="${id}"><div class="wi">${AV.svg({...wDraft, [wCat]: id}, crew, {bg: false})}</div><small>${esc(it[0])}</small>${priceTag(id)}</div>`).join('');
+  }
+  $('wGrid').innerHTML = html;
+  $('wGrid').querySelectorAll('[data-k]').forEach(el => el.onclick = () => { const k = el.dataset.k; wDraft[k] = ['s', 'c'].includes(k) ? +el.dataset.v : el.dataset.v; renderWardrobe(); });
+  $('wGrid').querySelectorAll('[data-pack]').forEach(b => b.onclick = () => buyPack(b.dataset.pack));
+  if ($('wRestore')) $('wRestore').onclick = restorePacks;
+  // save button says what it costs
+  const locked = ['hat', 'top', 'x'].map(k => wDraft[k]).filter(id => !owns(id));
+  const cost = locked.reduce((a, id) => a + (AV.ITEMS[id][2] === 'tokens' ? AV.ITEMS[id][3] : 0), 0), other = locked.find(id => AV.ITEMS[id][2] !== 'tokens');
+  $('wdSave').textContent = other ? (AV.ITEMS[other][2] === 'pro' ? 'Needs Pro 👑' : AV.ITEMS[other][2] === 'season' ? `Unlocks at season tier ${AV.ITEMS[other][3]}` : `Get the ${AV.PACKS[AV.ITEMS[other][2].slice(5)].name}`) : cost ? `Buy & save · 🪙${cost}` : 'Save look';
+}
+$('wdSave').onclick = () => {
+  const locked = ['hat', 'top', 'x'].map(k => wDraft[k]).filter(id => !owns(id)), other = locked.find(id => AV.ITEMS[id][2] !== 'tokens');
+  if (other) { const k = AV.ITEMS[other][2]; if (k === 'pro') { $('mWard').classList.remove('on'); openPro('skins'); } else if (k.startsWith('pack:')) { wCat = 'packs'; renderWardrobe(); } else toast(`Reach season tier ${AV.ITEMS[other][3]} to unlock`); return; }
+  const cost = locked.reduce((a, id) => a + AV.ITEMS[id][3], 0);
+  if (cost > S.tokens) { toast(`You need ${num(cost - S.tokens)} more tokens`); return; }
+  S.tokens -= cost; (S.owned ||= []).push(...locked); S.av = {...wDraft}; save();
+  $('mWard').classList.remove('on'); toast(cost ? `New look unlocked! −${cost} tokens` : 'Looking good!'); buzz('MEDIUM'); hud(); renderAll(); serverSync(true);
+};
+async function buyPack(k) {
+  const p = AV.PACKS[k];
+  if (NATIVE && P.SKNative && P.SKNative.proBuy) {
+    try { const r = await P.SKNative.proBuy({id: p.id}); if (r.pro || r.pro === false && !r.pending) { (S.packs ||= []).includes(k) || S.packs.push(k); save(); toast(`${p.name} unlocked!`); renderWardrobe(); } else if (r.pending) toast('Waiting for approval (Ask to Buy)'); }
+    catch (e) { if (!String(e && e.message || e).includes('cancel')) toast('Purchase didn’t go through. You weren’t charged.'); }
+    return;
+  }
+  if (S.opts.test) { (S.packs ||= []).push(k); save(); toast(`${p.name} unlocked (test mode)`); renderWardrobe(); return; }
+  toast('Buying works in the iPhone app');
+}
+async function restorePacks() {
+  if (!(NATIVE && P.SKNative && P.SKNative.entitlements)) { toast('Restore works in the iPhone app'); return; }
+  try { if (P.SKNative.proRestore) await P.SKNative.proRestore(); const r = await P.SKNative.entitlements(); syncEntitlements(r.ids || []); toast('Purchases restored'); renderWardrobe(); } catch (e) { toast('Couldn’t reach the App Store. Try again.'); }
+}
+function syncEntitlements(ids) {
+  S.packs = Object.entries(AV.PACKS).filter(([, p]) => ids.includes(p.id)).map(([k]) => k);
+  if (ids.some(i => i.includes('.pro.'))) setPro(true, true);
+  save();
+}
+$('bWardrobe').onclick = () => { $('mProf').classList.remove('on'); openWardrobe(); };
+$('bWardrobe2').onclick = openWardrobe;
+
+/* ---------- podium leaderboard ---------- */
+const rowAv = r => r.me ? S.av : (avDec(r.av) || AV.forName(r.n));
+function renderPodium(rows) {
+  const top = rows.slice(0, 3), col = r => TEAMS[r.c] ? TEAMS[r.c].col : '#888';
+  const pd = (r, place) => r ? `<div class="pd${place === 1 ? ' first' : ''}">${place === 1 ? '<span class="crownf">👑</span>' : ''}<div class="pav">${AV.svg(rowAv(r), col(r), {bg: false, full: true})}</div><div class="plinth" style="background:linear-gradient(180deg,${col(r)},${col(r)}cc)">${place}</div><span class="pn">${flag(r.cc)} ${esc(r.n)}${r.me ? ' (you)' : ''}${r.b ? ' 🤖' : ''}</span><span class="pp">${num(r.p)} pts</span></div>` : '<div></div>';
+  $('podium2').innerHTML = pd(top[1], 2) + pd(top[0], 1) + pd(top[2], 3);
+}
+
 async function boot() {
   let st = null;
   if (PREFS) { try { const r = await PREFS.get({key: KEY}); if (r && r.value) { const j = JSON.parse(r.value); if (j && j.v === 1) st = j; } } catch (e) {} }
@@ -2263,6 +2397,6 @@ async function boot() {
   if (!S.onboarded) { renderPick(); $('onb').classList.add('on'); }
   else boot2();
 }
-window.__sk.X = X; window.__sk.SV = SV; window.__sk.herePos = herePos; window.__sk.ensureAccount = ensureAccount; window.__sk.serverSync = serverSync; window.__sk.boardRows = boardRows; window.__sk.openReport = openReport; window.__sk.isDark = isDark; window.__sk.parkOpen = parkOpen; window.__sk.sunTimes = sunTimes; window.__sk.nightAdjust = nightAdjust; window.__sk.inPoly = inPoly; window.__sk.rivalOf = rivalOf; window.__sk.hexId = hexId; window.__sk.hexCenter = hexCenter; window.__sk.startSession = startSession; window.__sk.stopSession = stopSession; window.__sk.runRaids = runRaids; window.__sk.siegeState = siegeState; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
+window.__sk.X = X; window.__sk.openWardrobe = openWardrobe; window.__sk.owns = owns; window.__sk.SV = SV; window.__sk.herePos = herePos; window.__sk.ensureAccount = ensureAccount; window.__sk.serverSync = serverSync; window.__sk.boardRows = boardRows; window.__sk.openReport = openReport; window.__sk.isDark = isDark; window.__sk.parkOpen = parkOpen; window.__sk.sunTimes = sunTimes; window.__sk.nightAdjust = nightAdjust; window.__sk.inPoly = inPoly; window.__sk.rivalOf = rivalOf; window.__sk.hexId = hexId; window.__sk.hexCenter = hexCenter; window.__sk.startSession = startSession; window.__sk.stopSession = stopSession; window.__sk.runRaids = runRaids; window.__sk.siegeState = siegeState; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
 boot();
 })();
