@@ -42,7 +42,8 @@ const fresh = () => ({
   collected: {}, sessions: [], days: {}, recentFood: [], lastPos: null,
   health: false, lastRaid: 0, steals: 0, streak: {n: 0, last: 0},
   zl: {}, boost: {x2: 0, mag: 0}, trail: '#f2692a', trails: ['#f2692a'], rain: {}, lastPay: 0,
-  rt: {day: 0, done: []}, routesDone: 0, chest: {last: 0, n: 0}
+  rt: {day: 0, done: []}, routesDone: 0, chest: {last: 0, n: 0},
+  nat: '', area: null, rkScope: 'area', rkCountry: ''
 });
 let S = fresh();
 function loadLocal() { try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.v === 1) return j; } catch (e) {} return null; }
@@ -274,6 +275,7 @@ function onPos(lat, lng, speed, acc, time, alt, vacc) {
   me = ll; S.lastPos = [lat, lng];
   if (!meMark) meMark = L.marker(ll, {icon: L.divIcon({className: '', html: '<div class="me-ico"></div>', iconSize: [22, 22], iconAnchor: [11, 11]}), zIndexOffset: 1000, interactive: false}).addTo(map);
   else meMark.setLatLng(ll);
+  updateArea(ll);
   if (first) { map.setView(ll, 17); if (!S.home) { rtCache = null; drawRoute(); } } else if (follow) map.panTo(ll, {animate: true, duration: .5});
   let v = speed;
   if (!(v >= 0) && lastFix) v = map.distance(lastFix.ll, ll) / Math.max(.5, (time - lastFix.t) / 1000);
@@ -577,6 +579,7 @@ function renderHome() {
   }).join('');
   $('chestBox').innerHTML = chestHTML(); if ($('chestBtn')) $('chestBtn').onclick = openChest;
   $('routeCard').innerHTML = routeCardHTML(); $('rtShow').onclick = showRoute;
+  $('homeRank').innerHTML = homeRankHTML(); $('hrAll').onclick = () => show('rank');
   const m = metrics(), w = sum(today().water);
   const parts = [m.steps / S.goals.steps, w / S.goals.water, m.act / 1800].map(x => Math.min(1, x));
   const score = Math.round(sum(parts) / 3 * 100);
@@ -680,7 +683,74 @@ function addFood(n, k, m) {
   S.recentFood = [{n, k}, ...S.recentFood.filter(f => f.n.toLowerCase() !== n.toLowerCase())].slice(0, 8);
   save(); renderLog(); toast('Logged ' + n);
 }
-$('bAddFood').onclick = () => { $('fName').value = ''; $('fKcal').value = ''; setMeal(mealNow()); openM('mFood'); setTimeout(() => $('fName').focus(), 60); };
+/* food picker: built-in list by cuisine, online search (Open Food Facts, free) and barcode scan */
+const CATS = Object.keys(window.FOODS || {});
+let fCat = 'All', fSel = null, fQty = 1, fOnlineRes = [];
+const ALLFOODS = CATS.flatMap(c => FOODS[c].map(([n, sv, k]) => ({n, sv, k, c})));
+function openFood() {
+  setMeal(mealNow()); fSel = null; fQty = 1; fOnlineRes = []; $('fQ').value = ''; $('fName').value = ''; $('fKcal').value = '';
+  fCat = S.recentFood.length ? 'Recent' : 'All'; renderFood(); openM('mFood');
+}
+$('bAddFood').onclick = openFood;
+function renderFood() {
+  const cats = (S.recentFood.length ? ['Recent'] : []).concat(['All'], CATS);
+  const typing = !!$('fQ').value.trim();
+  $('fCats').innerHTML = cats.map(c => `<button data-c="${esc(c)}" class="${c === fCat && !typing ? 'on' : ''}">${esc(c)}</button>`).join('');
+  $('fCats').querySelectorAll('button').forEach(b => b.onclick = () => { fCat = b.dataset.c; fOnlineRes = []; $('fQ').value = ''; fSel = null; renderFood(); });
+  const q = $('fQ').value.trim().toLowerCase();
+  let list;
+  if (fOnlineRes.length) list = fOnlineRes;
+  else if (q) list = ALLFOODS.filter(f => f.n.toLowerCase().includes(q)).concat(S.recentFood.filter(f => f.n.toLowerCase().includes(q) && !ALLFOODS.some(a => a.n === f.n)).map(f => ({n: f.n, sv: '1 serving', k: f.k, c: 'Recent'})));
+  else if (fCat === 'Recent') list = S.recentFood.map(f => ({n: f.n, sv: f.sv || '1 serving', k: f.k, c: 'Recent'}));
+  else if (fCat === 'All') list = ALLFOODS;
+  else list = ALLFOODS.filter(f => f.c === fCat);
+  list = list.slice(0, 80);
+  $('fList').innerHTML = list.length ? list.map((f, i) => `<div class="item" data-i="${i}"><div class="grow"><b>${esc(f.n)}</b><small>${esc(f.sv)}${f.src ? ' · <span class="src">' + esc(f.src) + '</span>' : (q && f.c && f.c !== 'Recent' ? ' · ' + esc(f.c) : '')}</small></div><span class="kc">${num(f.k)}<small>kcal</small></span></div>`).join('')
+    : `<p class="empty">${q ? 'Not in the list. Tap “Search online” or enter it yourself.' : 'Nothing here yet.'}</p>`;
+  $('fList').querySelectorAll('[data-i]').forEach(el => el.onclick = () => { fSel = list[+el.dataset.i]; fQty = 1; renderFoodPick(); });
+  $('fOnline').style.display = q && !fOnlineRes.length ? '' : 'none';
+  renderFoodPick();
+}
+function renderFoodPick() {
+  if (!fSel) { $('fPick').innerHTML = ''; return; }
+  const tot = Math.round(fSel.k * fQty);
+  $('fPick').innerHTML = `<b>${esc(fSel.n)}</b><small class="note">${esc(fSel.sv)} = ${num(fSel.k)} kcal</small><div class="row"><div class="qty"><button id="fMinus">−</button><span>${fQty}</span><button id="fPlus">+</button></div><span class="tot">${num(tot)} kcal</span><button class="btn small" id="fAdd">Add</button></div>`;
+  $('fMinus').onclick = () => { fQty = Math.max(.5, fQty - (fQty > 1 ? 1 : .5)); renderFoodPick(); };
+  $('fPlus').onclick = () => { fQty = Math.min(10, fQty < 1 ? 1 : fQty + 1); renderFoodPick(); };
+  $('fAdd').onclick = () => { addFood((fQty !== 1 ? fQty + '× ' : '') + fSel.n.slice(0, 50), tot, fMeal); $('mFood').classList.remove('on'); };
+}
+let fqT = 0; $('fQ').oninput = () => { fOnlineRes = []; fSel = null; clearTimeout(fqT); fqT = setTimeout(renderFood, 120); };
+// Open Food Facts: free, open database of packaged foods (no key). Works in the app; the preview can't reach the internet.
+const OFF = 'https://world.openfoodfacts.org';
+function offItem(p) {
+  const nu = p.nutriments || {}, qty = parseFloat(p.serving_quantity);
+  let k = nu['energy-kcal_serving'], sv = p.serving_size;
+  if (!(k > 0) && nu['energy-kcal_100g'] > 0) { if (qty > 0) k = nu['energy-kcal_100g'] * qty / 100; else { k = nu['energy-kcal_100g']; sv = '100 g'; } }
+  if (!(k > 0)) return null;
+  return {n: [p.product_name, p.brands && p.brands.split(',')[0]].filter(Boolean).join(' · ').slice(0, 60) || 'Food', sv: sv || '1 serving', k: Math.round(k), src: 'Open Food Facts'};
+}
+async function offGet(url) { const r = await fetch(url, {headers: {'Accept': 'application/json'}}); if (!r.ok) throw new Error(r.status); return r.json(); }
+$('fOnline').onclick = async () => {
+  const q = $('fQ').value.trim(); if (!q) return;
+  $('fOnline').querySelector('span').textContent = 'Searching…';
+  try {
+    const d = await offGet(`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=25&fields=product_name,brands,nutriments,serving_size,serving_quantity`);
+    fOnlineRes = (d.products || []).map(offItem).filter(Boolean);
+    if (!fOnlineRes.length) toast('Nothing found online. Enter it yourself below.');
+  } catch (e) { toast('Online search needs internet. Enter it yourself below.'); }
+  $('fOnline').querySelector('span').textContent = 'Search online'; renderFood();
+};
+$('fScan').onclick = async () => {
+  if (!(NATIVE && P.SKNative && P.SKNative.scanBarcode)) { toast('Barcode scan works in the iPhone app'); return; }
+  try {
+    const r = await P.SKNative.scanBarcode(); if (!r || !r.code) return;
+    toast('Looking up ' + r.code + '…');
+    const d = await offGet(`${OFF}/api/v2/product/${encodeURIComponent(r.code)}.json?fields=product_name,brands,nutriments,serving_size,serving_quantity`);
+    const it = d.product && offItem(d.product);
+    if (it) { fSel = it; fQty = 1; renderFoodPick(); buzz('HEAVY'); }
+    else { $('fMan').open = true; toast('Product not found. Enter it yourself below.'); }
+  } catch (e) { if (!String(e && e.message || e).includes('cancel')) toast('Couldn’t look that up. Check your internet.'); }
+};
 $('fSave').onclick = () => {
   const n = $('fName').value.trim(); if (!n) { $('fName').focus(); return; }
   const k = Math.max(0, Math.min(5000, parseInt($('fKcal').value, 10) || 0));
@@ -688,25 +758,99 @@ $('fSave').onclick = () => {
 };
 
 /* ---------------- ranks ---------------- */
-function leaderboard() {
-  const ws = weekStart(), hrs = Math.max(1, (Date.now() - ws.getTime()) / 36e5), w = weekNum();
-  if (S.week.id !== weekKey()) S.week = {id: weekKey(), pts: 0};
-  const players = AI.map(([n, t, rate], i) => ({n, t, p: Math.floor(rate * 0.45 * hrs * (0.7 + 0.6 * hash(i, w, 3)))}));
-  players.push({n: S.name || 'You', t: S.team, p: S.week.pts, me: true});
-  return players.sort((a, b) => b.p - a.p);
+/* ---------------- countries, flags, leaderboard scopes ---------------- */
+const COUNTRIES = [['US','United States'],['IN','India'],['MX','Mexico'],['CA','Canada'],['GB','United Kingdom'],['AE','United Arab Emirates'],['AU','Australia'],['BR','Brazil'],['CN','China'],['JP','Japan'],['KR','South Korea'],['DE','Germany'],['FR','France'],['IT','Italy'],['ES','Spain'],['NL','Netherlands'],['IE','Ireland'],['PH','Philippines'],['PK','Pakistan'],['BD','Bangladesh'],['LK','Sri Lanka'],['NP','Nepal'],['SA','Saudi Arabia'],['QA','Qatar'],['SG','Singapore'],['MY','Malaysia'],['ID','Indonesia'],['TH','Thailand'],['VN','Vietnam'],['NG','Nigeria'],['KE','Kenya'],['ZA','South Africa'],['EG','Egypt'],['TR','Turkey'],['RU','Russia'],['PL','Poland'],['SE','Sweden'],['NO','Norway'],['PT','Portugal'],['AR','Argentina'],['CO','Colombia'],['CL','Chile'],['PE','Peru'],['NZ','New Zealand'],['JM','Jamaica'],['GH','Ghana'],['IL','Israel'],['UA','Ukraine'],['GR','Greece'],['CH','Switzerland']];
+const CNAME = Object.fromEntries(COUNTRIES);
+const flag = cc => cc && cc.length === 2 ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1F1A5 + c.charCodeAt(0))) : '🏳️';
+const flagHTML = cc => `<span class="flag" title="${esc(CNAME[cc] || cc || '')}">${flag(cc)}</span>`;
+function guessCountry() { try { const r = new Intl.Locale(navigator.language).maximize().region; if (CNAME[r]) return r; } catch (e) {} return 'US'; }
+const myNat = () => S.nat || guessCountry();
+const hereCC = () => (S.area && S.area.cc) || myNat();
+const hereName = () => S.area ? (S.area.city ? S.area.city + (S.area.region ? ', ' + S.area.region : '') : CNAME[S.area.cc] || 'Near you') : 'Near you';
+// where you are: the phone turns your position into a town name (free, on the phone). Checked at most once a day or after moving ~10 km.
+let geoBusy = false;
+async function updateArea(ll) {
+  if (geoBusy || !ll) return;
+  if (S.area && S.area.t > Date.now() - 864e5 && L.latLng(S.area.lat, S.area.lng).distanceTo(ll) < 10000) return;
+  geoBusy = true;
+  try {
+    let a = null;
+    if (NATIVE && P.SKNative && P.SKNative.reverseGeocode) a = await P.SKNative.reverseGeocode({lat: ll.lat, lng: ll.lng});
+    else if (ll.lat > 40.2 && ll.lat < 40.45 && ll.lng > -74.75 && ll.lng < -74.45) a = {city: 'Plainsboro', region: 'NJ', cc: 'US'}; // preview map area
+    if (a && a.cc) { S.area = {city: a.city || '', region: a.region || '', cc: a.cc.toUpperCase(), lat: ll.lat, lng: ll.lng, t: Date.now()}; save(); if (cur === 'rank') renderRank(); if (cur === 'home') renderHome(); }
+  } catch (e) {}
+  geoBusy = false;
 }
+// nationality mix of players by where they live (computer players until multiplayer)
+const MIX = {US: ['US','US','US','US','US','US','IN','IN','MX','MX','CN','KR','PH','GB','CA','NG','JM','BR','PK','VN'], IN: ['IN'], MX: ['MX','MX','MX','MX','US'], AE: ['AE','IN','IN','IN','PK','PH','PH','EG','GB','LK','BD','NP','SA'], GB: ['GB','GB','GB','GB','IN','PK','PL','IE','NG','BD'], CA: ['CA','CA','CA','CA','IN','CN','PH','US','PK','FR']};
+const FIRST = {US: ['Jake','Emily','Tyler','Ashley','Marcus','Kayla','Ryan','Madison','DeShawn','Brooke','Coach Ray','Big Mike'], IN: ['Rohan','Priya','Arjun','Ananya','Vikram','Sneha','Karthik','Divya','Aditya','Meera','Rahul','Kavya'], MX: ['Diego','Sofia','Mateo','Valentina','Carlos','Lucia','Javier','Camila'], CN: ['Wei','Li Na','Chen','Mei'], KR: ['Minjun','Jiwoo','Seo-yeon'], PH: ['Paolo','Angel','Mark','Joy'], GB: ['Oliver','Amelia','Harry','Isla','George'], CA: ['Liam','Chloe','Noah','Ava'], NG: ['Chidi','Ada','Tunde'], JM: ['Andre','Shanice'], BR: ['Lucas','Gabriela','Rafael'], PK: ['Ali','Ayesha','Hamza'], VN: ['Minh','Linh'], AE: ['Khalid','Fatima','Saeed','Mariam'], EG: ['Omar','Nour'], LK: ['Nuwan','Dilini'], BD: ['Rafi','Nusrat'], NP: ['Bibek','Sita'], SA: ['Faisal','Lama'], PL: ['Kuba','Zofia'], IE: ['Sean','Aoife'], FR: ['Hugo','Léa']};
+const LAST = 'ABCDEFGHJKLMNPRSTVW';
+function playerName(cc, seed) { const f = FIRST[cc] || ['Alex','Sam','Kai','Noor','Ravi','Mia','Leo','Yara']; const n = f[Math.floor(hash(seed, 1, 77) * f.length)]; const r = hash(seed, 2, 78); return r < .4 ? n + ' ' + LAST[Math.floor(hash(seed, 3, 79) * LAST.length)] : r < .7 ? n + '_' + ['runs','rides','walks','kings','fit','x'][Math.floor(hash(seed, 4, 80) * 6)] : n; }
+const TEAMK = Object.keys(TEAMS);
+function makePlayers(key, n, scale, natPool) {
+  const ws = weekStart(), hrs = Math.max(20, (Date.now() - ws.getTime()) / 36e5), w = weekNum(), out = []; // early in the week the top players already have a head start
+  let ks = 0; for (const ch of key) ks = (ks * 31 + ch.charCodeAt(0)) % 100003;
+  for (let i = 0; i < n; i++) {
+    const seed = ks * 101 + i, cc = natPool[Math.floor(hash(seed, w % 7, 81) * natPool.length)];
+    const rate = 6 + 24 * Math.pow(hash(seed, 5, 82), 1.6);
+    out.push({n: playerName(cc, seed + w * 13), t: TEAMK[Math.floor(hash(seed, 6, 83) * 3)], cc, p: Math.floor(rate * .45 * scale * hrs * (.7 + .6 * hash(i, w, 3)))});
+  }
+  return out;
+}
+function leaderboard(scope = S.rkScope) {
+  if (S.week.id !== weekKey()) S.week = {id: weekKey(), pts: 0};
+  const here = hereCC(), country = S.rkCountry || here;
+  let pl, size;
+  if (scope === 'area') { pl = makePlayers('area:' + hereName(), 14, 1, MIX[here] || [here]); size = 15; }
+  else if (scope === 'country') { pl = makePlayers('cty:' + country, 25, 4, MIX[country] || [country]); size = country === here ? 18400 : 9000 + Math.floor(hash(country.charCodeAt(0), country.charCodeAt(1), 9) * 60000); }
+  else { const all = COUNTRIES.map(c => c[0]); pl = makePlayers('world', 30, 10, all.concat(['US','US','IN','IN','IN','BR','MX','GB'])); size = 412000; }
+  pl.sort((a, b) => b.p - a.p);
+  const me = {n: S.name || 'You', t: S.team, cc: myNat(), p: S.week.pts, me: true};
+  const inThis = scope !== 'country' || country === here;
+  if (!inThis) return {pl, me: null, size, rank: 0};
+  let rank = pl.filter(p => p.p > me.p).length + 1;
+  if (scope !== 'area' && rank > pl.length) { // not in the top: estimate place among everyone
+    const low = pl[pl.length - 1].p; rank = pl.length + Math.max(1, Math.round((size - pl.length) * (1 - Math.min(1, me.p / Math.max(1, low)) * .97)));
+  }
+  if (rank <= pl.length) { pl.splice(rank - 1, 0, me); }
+  return {pl, me, size, rank};
+}
+function rankRow(p, place) { return `<div class="rank${p.me ? ' me' : ''}"><span class="n">${num(place)}</span>${avatar(p.n, p.t)}<span class="nm">${flagHTML(p.cc)}${esc(p.n)}${p.me ? ' (you)' : ''}<small>${esc(TEAMS[p.t].name)}</small></span><span class="pt">${num(p.p)}</span></div>`; }
 function renderRank() {
   $('weekLbl').textContent = 'Week of ' + weekStart().toLocaleDateString(undefined, {month: 'long', day: 'numeric'}) + ' · resets Monday';
-  const pl = leaderboard();
-  const pod = (p, place, h) => p ? `<div class="pod${place === 1 ? ' first' : ''}">${avatar(p.n, p.t)}<span class="nm">${esc(p.n)}${p.me ? ' (you)' : ''}</span><span class="pt">${num(p.p)} pts</span><div class="step" style="height:${h}px;background:linear-gradient(180deg,${TEAMS[p.t].col},${TEAMS[p.t].col}aa)">${place}</div></div>` : '<div></div>';
-  $('podium').innerHTML = pod(pl[1], 2, 62) + pod(pl[0], 1, 90) + pod(pl[2], 3, 44);
-  const myRank = pl.findIndex(p => p.me) + 1;
-  $('rankList').innerHTML = (myRank <= 3 ? `<p class="note" style="margin:0 0 8px">You're #${myRank} this week. Keep it up!</p>` : '') +
-    pl.slice(3).map((p, i) => `<div class="rank${p.me ? ' me' : ''}"><span class="n">${i + 4}</span>${avatar(p.n, p.t)}<span class="nm">${esc(p.n)}${p.me ? ' (you)' : ''}<small>${esc(TEAMS[p.t].name)}</small></span><span class="pt">${num(p.p)}</span></div>`).join('');
+  $$('#rkScope button').forEach(b => b.classList.toggle('on', b.dataset.sc === S.rkScope));
+  const country = S.rkCountry || hereCC();
+  $('rkPlace').innerHTML = S.rkScope === 'area' ? `<span>📍 ${esc(hereName())}<small>Players around you this week</small></span>`
+    : S.rkScope === 'country' ? `<span>${flag(country)} ${esc(CNAME[country] || country)}<small>Everyone in this country</small></span><button id="rkPick">Change</button>`
+    : `<span>🌍 Whole world<small>Everyone, every country</small></span>`;
+  if ($('rkPick')) $('rkPick').onclick = () => pickCountry('Pick a country', cc => { S.rkCountry = cc; save(); renderRank(); });
+  const {pl, me, size, rank} = leaderboard();
+  const top = pl.slice(0, 20);
+  const pod = (p, place, h) => p ? `<div class="pod${place === 1 ? ' first' : ''}">${avatar(p.n, p.t)}<span class="nm">${flagHTML(p.cc)}${esc(p.n)}${p.me ? ' (you)' : ''}</span><span class="pt">${num(p.p)} pts</span><div class="step" style="height:${h}px;background:linear-gradient(180deg,${TEAMS[p.t].col},${TEAMS[p.t].col}aa)">${place}</div></div>` : '<div></div>';
+  $('podium').innerHTML = pod(top[1], 2, 62) + pod(top[0], 1, 90) + pod(top[2], 3, 44);
+  $('rankList').innerHTML = (me && rank <= 3 ? `<p class="note" style="margin:0 0 8px">You're #${rank} this week. Keep it up!</p>` : '') + top.slice(3).map((p, i) => rankRow(p, i + 4)).join('');
+  $('rankMe').innerHTML = me && rank > 20 ? rankRow(me, rank) + `<p class="note" style="margin:6px 0 0">of ${num(size)} players</p>` : !me ? `<p class="note" style="margin:8px 0 0">You're not in this country's board. You show up in ${esc(CNAME[hereCC()] || 'your country')}.</p>` : '';
   drawRivals();
   const tot = Math.max(1, viewCounts.orange + viewCounts.red + viewCounts.blue);
   $('crews').innerHTML = Object.entries(TEAMS).map(([k, t]) => `<div class="crew"><span class="ico" style="background:${t.col};color:#fff">${ic(t.icon)}</span><div class="grow"><b>${esc(t.name)}</b>${k === S.team ? ' <span class="note">· your crew</span>' : ''}<div class="bar"><i style="width:${viewCounts[k] / tot * 100}%;background:${t.col}"></i></div></div><b>${num(viewCounts[k])}</b></div>`).join('');
 }
+$$('#rkScope button').forEach(b => b.onclick = () => { S.rkScope = b.dataset.sc; save(); renderRank(); });
+function homeRankHTML() {
+  const {pl, rank} = leaderboard('area');
+  const tops = pl.slice(0, 3).map((p, i) => `<span><b>${i + 1}. ${flag(p.cc)} ${esc(p.n)}${p.me ? ' (you)' : ''}</b><em>${num(p.p)}</em></span>`).join('');
+  return `<h3>Leaderboard <a id="hrAll">See all</a></h3><div class="hrank"><div class="big">#${rank}</div><div class="tops"><small class="note">📍 ${esc(hereName())} · this week</small>${tops}</div></div>`;
+}
+let ctCb = null;
+function pickCountry(title, cb) {
+  ctCb = cb; $('ctTitle').firstChild.textContent = title + ' '; $('ctQ').value = ''; listCountries(); openM('mCountry');
+}
+function listCountries() {
+  const q = $('ctQ').value.trim().toLowerCase();
+  $('ctList').innerHTML = COUNTRIES.filter(([c, n]) => !q || n.toLowerCase().includes(q) || c.toLowerCase() === q).map(([c, n]) => `<div class="item" data-cc="${c}" style="cursor:pointer"><span style="font-size:26px">${flag(c)}</span><div class="grow"><b>${esc(n)}</b></div></div>`).join('');
+  $('ctList').querySelectorAll('[data-cc]').forEach(el => el.onclick = () => { $('mCountry').classList.remove('on'); ctCb && ctCb(el.dataset.cc); });
+}
+$('ctQ').oninput = listCountries;
+const natLabel = () => flag(myNat()) + '  ' + (CNAME[myNat()] || myNat());
 
 /* ---------------- profile ---------------- */
 function badgeList() {
@@ -724,7 +868,7 @@ function renderProfile() {
   $('ppName').textContent = S.name || 'Street King'; $('ppCrew').textContent = t.name + ' · Level ' + l;
   $('ppXp').style.width = ((S.xp - xpFor(l)) / (xpFor(l + 1) - xpFor(l)) * 100) + '%';
   $('ppXpTxt').textContent = `${num(S.xp - xpFor(l))} / ${num(xpFor(l + 1) - xpFor(l))} XP to level ${l + 1}`;
-  const rank = leaderboard().findIndex(p => p.me) + 1;
+  const rank = leaderboard("area").rank;
   $('ppStats').innerHTML = [[num(Object.keys(S.own).length), 'zones'], ['#' + rank, 'this week'], [streakNow(), 'day streak'], [num(S.tokens), 'tokens'], [num(S.sessions.length), 'sessions'], [distTxt(sum(S.sessions.map(s => s.m))), 'all time']]
     .map(([b, l2]) => `<div class="mini"><b>${esc(b)}</b><small>${esc(l2)}</small></div>`).join('');
   $('badges').innerHTML = badgeList().map(([i, n, got]) => `<div class="bdg${got ? ' got' : ''}"><i>${ic(i)}</i>${esc(n)}</div>`).join('');
@@ -732,7 +876,9 @@ function renderProfile() {
 $('hAv').onclick = () => { renderProfile(); openM('mProf'); };
 
 /* ---------------- settings ---------------- */
+$('sNat').onclick = () => pickCountry('Your nationality', cc => { S.nat = cc; save(); renderSettings(); });
 function renderSettings() {
+  $('sNat').textContent = natLabel();
   $('sName').value = S.name; $('sSteps').value = S.goals.steps; $('sWater').value = S.goals.water;
   $('sRemind').checked = S.opts.remind; $('sDaily').checked = S.opts.daily; $('sHealthWater').checked = S.opts.healthWater; $('sAwake').checked = S.opts.awake; $('sTest').checked = S.opts.test;
   $$('#sUnits button').forEach(b => b.classList.toggle('on', b.dataset.u === S.units));
@@ -1052,7 +1198,10 @@ function renderPick() {
   $('teamPick').innerHTML = Object.entries(TEAMS).map(([k, t]) => `<button data-t="${k}" class="${k === pick ? 'on' : ''}"><i style="background:${t.col}">${ic(t.icon)}</i><b>${esc(t.name)}</b><small>${esc(t.tag)}</small></button>`).join('');
   $('teamPick').querySelectorAll('button').forEach(b => b.onclick = () => { pick = b.dataset.t; renderPick(); });
 }
+$('oNat').textContent = natLabel();
+$('oNat').onclick = () => pickCountry('Your nationality', cc => { S.nat = cc; $('oNat').textContent = natLabel(); });
 $('oGo').onclick = () => {
+  if (!S.nat) S.nat = myNat();
   S.name = $('oName').value.trim().slice(0, 20) || 'Street King'; S.team = pick; S.onboarded = true; save();
   $('onb').classList.remove('on'); boot2();
 };
