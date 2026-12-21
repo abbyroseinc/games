@@ -211,7 +211,8 @@ function cellTokens(cx, cy) {
   for (let i = 0; i < n; i++) {
     const rr = hash(cx, cy, d, 20 + i), v = rr < .03 ? 200 : rr < .15 ? 50 : 10;
     const p = L.point((cx + hash(cx, cy, d, 40 + i)) * CELL, (cy + hash(cx, cy, d, 60 + i)) * CELL);
-    out.push({id: cx + ',' + cy + ',' + i, ll: unproj(p), v});
+    const ll = unproj(p); if (S.unsafe && S.unsafe[hexId(ll)]) continue; // reported spot: no coins there
+    out.push({id: cx + ',' + cy + ',' + i, ll, v});
   }
   return out;
 }
@@ -234,14 +235,16 @@ function drawTokens() {
         for (const t of cellTokens(x, y)) if (!got.has(t.id) && (t.v > 10 || map.getZoom() >= 16)) want[t.id] = t; // zoomed out: only 50s and 200s, so the map stays readable
   }
   if (map.getZoom() >= 14) for (const t of extras()) want[t.id] = t;
+  if (sess && sess.drops) for (const t of sess.drops) if (!t.got) want[t.id] = t;
   for (const id in tokMarks) if (!want[id]) { tokLayer.removeLayer(tokMarks[id]); delete tokMarks[id]; }
   for (const id in want) if (!tokMarks[id]) {
-    const t = want[id], cls = t.v === 200 ? ' epic' : t.v === 50 ? ' rare' : '';
+    const t = want[id], cls = t.drop ? ' drop' : t.v === 200 ? ' epic' : t.v === 50 ? ' rare' : '';
     tokMarks[id] = L.marker(t.ll, {icon: L.divIcon({className: '', html: `<div class="tok-ico${cls}">${t.v}</div>`, iconSize: [28, 28], iconAnchor: [14, 14]}), interactive: false}).addTo(tokLayer);
   }
 }
 function collectNear(ll, mult) {
   const got = gotToday();
+  if (sess && sess.drops) for (const t of sess.drops) if (!t.got && map.distance(t.ll, ll) < (magnetOn() ? 100 : 25)) { t.got = true; const g = t.v * boostX(); S.tokens += g; addPts(g); sess.tokens += g; sess.pts += g; if (tokMarks[t.id]) { tokLayer.removeLayer(tokMarks[t.id]); delete tokMarks[t.id]; } toast('Trail drop +' + g); buzz('MEDIUM'); }
   for (const t of tokensAround(ll, 1)) {
     if (map.distance(t.ll, ll) > (magnetOn() ? 100 : 30)) continue;
     got.push(t.id);
@@ -271,7 +274,8 @@ function zoneInfo(ll) {
   }
   if (me) body += `<div class="note" style="margin-top:6px">${esc(shortDist(map.distance(me, hexCenter(q, r))))} away</div>`;
   $('zTitle').firstChild.textContent = title + ' ';
-  $('zHex').setAttribute('fill', col); $('zBody').innerHTML = body; openM('mZone');
+  $('zHex').setAttribute('fill', col); $('zBody').innerHTML = body + '<button class="btn ghost small" id="zReport" style="margin-top:10px">Report this spot</button>'; openM('mZone');
+  $('zReport').onclick = () => { $('mZone').classList.remove('on'); openReport(ll); };
   const up = $('zUp'); if (up) up.onclick = () => {
     const lv = S.zl[id] || 0, cost = [60, 180, 500][lv]; if (S.tokens < cost) return;
     S.tokens -= cost; S.zl[id] = lv + 1; save(); redrawAllOwn(); hud(); buzz('HEAVY');
@@ -325,6 +329,7 @@ function onPos(lat, lng, speed, acc, time, alt, vacc, simulated) {
           sess.byMode[mode] = (sess.byMode[mode] || 0) + d;
           if (mode !== 'Driving') sess.activeSec += Math.min(dt, 30);
           if (mode === 'Walking' || mode === 'Running') today().foot += d;
+          X.onMove && X.onMove(ll, d, mode);
         }
       }
     }
@@ -354,12 +359,12 @@ function onPos(lat, lng, speed, acc, time, alt, vacc, simulated) {
         }
       } else if (X.atZone) X.atZone(id, ll);
     }
-    $('modeTxt').textContent = cheat.fake ? 'Fake GPS' : mode === 'Idle' ? 'Paused' : mode;
+    $('modeTxt').textContent = cheat.fake && !S.opts.test ? 'Fake GPS' : mode === 'Idle' ? 'Paused' : mode;
     $('modeSub').textContent = mode === 'Idle' ? 'Start moving to claim zones' : (S.units === 'mi' ? (med * 2.237).toFixed(1) + ' mph' : (med * 3.6).toFixed(1) + ' km/h') + ' · ' + M.mult + '× points';
     $('modeUse').setAttribute('href', '#i-' + M.ic);
     $('mult').textContent = '×' + M.mult;
     $('modeSub').classList.toggle('gpswarn', !good);
-    if (cheat.fake) $('modeSub').textContent = 'Turn off location-faking apps to earn zones';
+    if (cheat.fake && !S.opts.test) $('modeSub').textContent = 'Turn off location-faking apps to earn zones';
     else if (!good) $('modeSub').textContent = 'Weak GPS. Still recording; zones wait for a better signal';
   }
   if (good) { collectNear(ll, sess ? M.mult : 1); checkRoute(ll); }
@@ -1003,7 +1008,7 @@ let rtCache = null, rtLayer = L.layerGroup().addTo(map);
 function routeToday() {
   const d = dayNum();
   if (S.rt.day !== d) S.rt = {day: d, done: []};
-  const c = S.home || S.lastPos || DEFAULT, key = d + ':' + c.map(x => x.toFixed(3)).join(',');
+  const c = S.home || S.lastPos || DEFAULT, key = d + ':' + c.map(x => x.toFixed(3)).join(',') + (isDark(c) ? ':night' + (S.opts.nightParks ? 'P' : '') : '') + ':u' + Object.keys(S.unsafe || {}).length;
   if (rtCache && rtCache.key === key) { rtCache.done = S.rt.done; return rtCache; }
   const lat = c[0], lng = c[1], R0 = 230 + hash(d, 5, 91) * 170, a0 = hash(d, 6, 92) * Math.PI * 2, n = 5, pts = [];
   const ox = 0.55 * R0 * Math.cos(a0 + 1), oy = 0.55 * R0 * Math.sin(a0 + 1); // loop is off-centre so it starts near you
@@ -1013,8 +1018,9 @@ function routeToday() {
     pts.push(L.latLng(lat + dy / 111320, lng + dx / (111320 * Math.cos(lat * Math.PI / 180))));
   }
   let len = 0; for (let i = 0; i < n; i++) len += pts[i].distanceTo(pts[(i + 1) % n]);
+  if (S.unsafe) pts.forEach((p, i) => { if (S.unsafe[hexId(p)]) { const cx = lat + oy / 111320, cy = lng + ox / (111320 * Math.cos(lat * Math.PI / 180)); pts[i] = L.latLng(p.lat + (cx - p.lat) * .45, p.lng + (cy - p.lng) * .45); } });
   const g = S.rtGeo && S.rtGeo.key === key ? S.rtGeo : null;
-  rtCache = {key, pts: g ? g.wps.map(p => L.latLng(p[0], p[1])) : pts, len: g ? g.len : len * 1.25, done: S.rt.done, reward: 300, per: 40, line: g ? g.line : null};
+  rtCache = {key, pts: g ? g.wps.map(p => L.latLng(p[0], p[1])) : pts, len: g ? g.len : len * 1.25, done: S.rt.done, reward: 300, per: 40, line: g ? g.line : null, note: g ? g.note : ''};
   if (!g) X.fetchRoute && X.fetchRoute(rtCache, pts);
   return rtCache;
 }
@@ -1277,7 +1283,8 @@ function boot2() {
    Loaded after app.js and shares its globals. */
 const API = {
   foodPhoto: '',   // AWS Lambda URL for photo calories (see aws/food-photo). Empty until the server is live.
-  router: 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/' // free OpenStreetMap walking router
+  router: 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/', // free OpenStreetMap walking router
+  reports: ''      // AWS endpoint for reports (photos go to review). Empty until the server is live.
 };
 
 // defaults for new saved fields (run after the saved game loads)
@@ -1519,6 +1526,8 @@ async function inviteFriend() {
 let routeBusy = '';
 X.fetchRoute = async (rt, pts) => {
   if (routeBusy === rt.key) return; routeBusy = rt.key;
+  const na = await nightAdjust(pts); pts = na.pts;
+  if (na.note || pts.some((p, i) => p !== rt.pts[i])) { rt.pts = pts; rt.note = na.note; drawRoute(); }
   const loop = pts.concat([pts[0]]).map(p => p.lng.toFixed(6) + ',' + p.lat.toFixed(6)).join(';');
   try {
     const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000);
@@ -1529,7 +1538,7 @@ X.fetchRoute = async (rt, pts) => {
     const wps = d.waypoints.slice(0, pts.length).map(w => [w.location[1], w.location[0]]);
     const len = d.routes[0].distance;
     if (len > 6000 || line.length < 3) throw 0; // something odd: keep straight lines
-    S.rtGeo = {key: rt.key, line, wps, len}; rtCache = null; save(); drawRoute(); if (cur === 'home') renderHome();
+    S.rtGeo = {key: rt.key, line, wps, len, note: na.note}; rtCache = null; save(); drawRoute(); if (cur === 'home') renderHome();
   } catch (e) { /* no internet or router busy: straight lines stay */ }
 };
 
@@ -1658,11 +1667,11 @@ X.home = () => {
   if ($('proOpen')) $('proOpen').onclick = () => openPro('home');
   if ($('proBoostBtn')) $('proBoostBtn').onclick = () => { S.proBoost = dayNum(); S.boost.x2 = Math.max(Date.now(), S.boost.x2 || 0) + 30 * 6e4; save(); toast('Double points on for 30 minutes'); buzz('HEAVY'); hud(); renderHome(); };
   const rc = document.querySelector('#routeCard .routecard b');
-  if (rc && !document.getElementById('rtStreets')) rc.insertAdjacentHTML('afterend', `<small class="note" id="rtStreets" style="display:block">${routeToday().line ? '🛣️ Follows real streets' : 'Straight lines (street route needs internet)'}</small>`);
+  if (rc && !document.getElementById('rtStreets')) { const rt0 = routeToday(); rc.insertAdjacentHTML('afterend', `<small class="note" id="rtStreets" style="display:block">${rt0.line ? '🛣️ Follows real streets' : 'Straight lines (street route needs internet)'}${isDark(rt0.pts[0]) ? ' · 🌙 night route' : ''}</small>${rt0.note ? `<small class="rtnote">${esc(rt0.note)}</small>` : ''}`); }
   pushWidget();
 };
 X.settings = () => {
-  $('sRaid').checked = !!S.opts.raids;
+  $('sRaid').checked = !!S.opts.raids; $('sNightParks').checked = !!S.opts.nightParks;
   $('proNote').textContent = S.pro ? 'You’re Pro 👑' : 'Photo calories, all trails, daily boost';
   $('bPro').textContent = S.pro ? 'Manage' : 'See Pro';
 };
@@ -1672,6 +1681,7 @@ $('sRaid').onchange = async () => {
   if (!NOTIF && S.opts.raids) toast('Raid alerts work in the iPhone app');
   scheduleRaidAlerts();
 };
+$('sNightParks').onchange = () => { S.opts.nightParks = $('sNightParks').checked; rtCache = null; S.rtGeo = null; save(); drawRoute(); toast(S.opts.nightParks ? 'Night routes can go through parks. Stay safe' : 'Night routes keep to streets'); };
 $('bPro').onclick = () => { $('mSet').classList.remove('on'); openPro('settings'); };
 
 // badges for the new modes
@@ -1679,7 +1689,6 @@ const _badges = badgeList;
 badgeList = function () { return _badges().concat([['swords', 'War winner', S.stats.wars >= 1], ['trophy', 'Duelist', S.stats.wins >= 3], ['calendar', 'Season tier 10', (S.season.got || []).includes(10)], ['crown', 'Pro', !!S.pro], ['shield', 'Defender', (S.stats.defended || 0) >= 3]]); };
 
 X.boot = () => loadPro().then(() => { if (cur === 'home') renderHome(); });
-window.__sk.X = X; window.__sk.rivalOf = rivalOf; window.__sk.hexId = hexId; window.__sk.hexCenter = hexCenter; window.__sk.startSession = startSession; window.__sk.stopSession = stopSession; window.__sk.runRaids = runRaids; window.__sk.siegeState = siegeState; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
 
 /* ===================== weather (free Open-Meteo, no key) ===================== */
 let WX = null; // {t, temp, feels, code, rain, uv, max, min, pop, wind}
@@ -1992,6 +2001,144 @@ X.defend = (id) => {
   toast(`Defended! ${TEAMS[a.by].name} backed off. +20 tokens`); buzz('HEAVY'); save(); X.drawAttacks();
 };
 
+/* ===================== night + parks (OpenStreetMap) ===================== */
+function sunTimes(lat, lng, date = new Date()) {
+  // NOAA-style approximation: good to a few minutes
+  const rad = Math.PI / 180, day = Math.floor((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - Date.UTC(date.getFullYear(), 0, 0)) / 864e5);
+  const g = 2 * Math.PI / 365 * (day - 1), eq = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const ha = Math.acos(Math.max(-1, Math.min(1, Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl)) - Math.tan(lat * rad) * Math.tan(decl)))) / rad;
+  const mid = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return {rise: new Date(mid + (720 - 4 * (lng + ha) - eq) * 6e4), set: new Date(mid + (720 - 4 * (lng - ha) - eq) * 6e4)};
+}
+function isDark(c) { const p = Array.isArray(c) ? {lat: c[0], lng: c[1]} : c || {lat: DEFAULT[0], lng: DEFAULT[1]}; const t = sunTimes(p.lat, p.lng), n = Date.now(); return n < t.rise.getTime() - 15 * 6e4 || n > t.set.getTime() + 15 * 6e4; }
+function parkOpen(hours, c) {
+  // returns true / false / null (unknown). Handles the common forms: 24/7, dawn-dusk, sunrise-sunset, 06:00-22:00
+  if (!hours) return null;
+  const h = hours.toLowerCase(), now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+  if (h.includes('24/7')) return true;
+  if (/closed|off/.test(h) && !/\d/.test(h)) return false;
+  if (/(dusk|sunset)/.test(h)) return !isDark(c);
+  const m = h.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const a = +m[1] * 60 + +m[2], b = +m[3] * 60 + +m[4];
+  return b > a ? mins >= a && mins < b : mins >= a || mins < b;
+}
+const inPoly = (p, poly) => { let ins = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [yi, xi] = poly[i], [yj, xj] = poly[j]; if ((yi > p.lat) !== (yj > p.lat) && p.lng < (xj - xi) * (p.lat - yi) / (yj - yi) + xi) ins = !ins; } return ins; };
+let parkCache = {};
+async function parksNear(pts) {
+  const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng), pad = .004;
+  const bb = [Math.min(...lats) - pad, Math.min(...lngs) - pad, Math.max(...lats) + pad, Math.max(...lngs) + pad].map(v => v.toFixed(3)), key = bb.join(',');
+  if (parkCache[key]) return parkCache[key];
+  const q = `[out:json][timeout:15];(way["leisure"="park"](${key});relation["leisure"="park"](${key}););out geom tags;`;
+  const ctl = new AbortController(); setTimeout(() => ctl.abort(), 9000);
+  const d = await (await fetch('https://overpass-api.de/api/interpreter', {method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'content-type': 'application/x-www-form-urlencoded'}, signal: ctl.signal})).json();
+  const parks = [];
+  for (const e of d.elements || []) {
+    const rings = e.type === 'way' ? [e.geometry] : (e.members || []).filter(m => m.role === 'outer' && m.geometry).map(m => m.geometry);
+    for (const r of rings) if (r && r.length > 3) parks.push({name: (e.tags && e.tags.name) || 'park', poly: r.map(g => [g.lat, g.lon]), hours: e.tags && e.tags.opening_hours, lit: e.tags && e.tags.lit});
+  }
+  parkCache[key] = parks; return parks;
+}
+async function nightAdjust(pts) {
+  // at night: keep checkpoints out of closed parks, and out of parks with unknown lighting unless the player allows it
+  const c = pts[0]; if (!isDark(c)) return {pts, note: ''};
+  let parks; try { parks = await parksNear(pts); } catch (e) { return {pts, note: 'Night route. Park hours couldn\u2019t be checked, so watch for closed parks.'}; }
+  const closed = new Set(), dark = new Set(), unknown = new Set();
+  const out = pts.map(p => {
+    let q = p;
+    for (const pk of parks) {
+      if (!inPoly(q, pk.poly)) continue;
+      const open = parkOpen(pk.hours, c), lit = pk.lit === 'yes';
+      const avoid = open === false || (!lit && !S.opts.nightParks);
+      if (!avoid) { if (!lit) unknown.add(pk.name); continue; }
+      (open === false ? closed : dark).add(pk.name);
+      // walk the point away from the park's centre until it's outside
+      const cy = pk.poly.reduce((a, v) => a + v[0], 0) / pk.poly.length, cx = pk.poly.reduce((a, v) => a + v[1], 0) / pk.poly.length;
+      let dy = q.lat - cy, dx = q.lng - cx; const n = Math.hypot(dy, dx) || 1e-6; dy /= n; dx /= n;
+      for (let k = 1; k <= 20 && inPoly(q, pk.poly); k++) q = L.latLng(q.lat + dy * 0.0003, q.lng + dx * 0.0003);
+    }
+    return q;
+  });
+  const bits = [];
+  if (closed.size) bits.push(`Skips ${[...closed].slice(0, 2).join(', ')} (closed now)`);
+  if (dark.size) bits.push(`Avoids dark parks (${[...dark].slice(0, 2).join(', ')}). Turn on "Parks at night" in Settings to include them`);
+  if (unknown.size) bits.push(`Lighting unknown in ${[...unknown].slice(0, 2).join(', ')}. It may be dark`);
+  return {pts: out, note: bits.join('. ') || 'Night route on streets.'};
+}
+
+/* ===================== trail drops: coins on the path you're already walking ===================== */
+X.onMove = (ll, d, mode) => {
+  if (!sess || mode === 'Driving') return;
+  sess.drops ||= []; sess.dropAcc = (sess.dropAcc || 0) + d; sess.footKm = (sess.footKm || 0) + d;
+  if (sess.footKm >= 1000) { sess.footKm -= 1000; const g = 30 * boostX(); S.tokens += g; addPts(g); sess.tokens += g; sess.pts += g; toast(`1 km chest! +${g} tokens`); buzz('HEAVY'); }
+  if (sess.dropAcc < 350) return;
+  const r = sess.route; if (!r || r.length < 3) return;
+  const a = L.latLng(r[Math.max(0, r.length - 4)][0], r[Math.max(0, r.length - 4)][1]), b = L.latLng(r[r.length - 1][0], r[r.length - 1][1]);
+  const len = map.distance(a, b); if (len < 5) return;
+  const k = 45 / len, p = L.latLng(b.lat + (b.lat - a.lat) * k, b.lng + (b.lng - a.lng) * k); // ~45 m ahead in the direction you're going
+  if (S.unsafe && S.unsafe[hexId(p)]) { sess.dropAcc = 0; return; }
+  sess.dropAcc = 0;
+  sess.drops.push({id: 'drop' + Date.now(), ll: p, v: 15, drop: true});
+  if (sess.drops.length > 12) sess.drops.shift();
+  drawTokens();
+};
+
+/* ===================== report a spot (with optional photo) ===================== */
+let rp = {what: null, why: null, photo: null, faces: 0, blurred: false};
+function nearbyThings(at) {
+  const out = [{kind: 'zone', id: hexId(at), ll: hexCenter(...hexId(at).split(',').map(Number)), label: 'This zone', sub: 'The hexagon you\u2019re in'}];
+  const t = tokensAround(at, 1).filter(t => map.distance(t.ll, at) < 120).sort((a, b) => map.distance(a.ll, at) - map.distance(b.ll, at))[0];
+  if (t) out.push({kind: 'coin', id: t.id, ll: t.ll, label: `Coin (${t.v})`, sub: `${Math.round(map.distance(t.ll, at))} m away`});
+  const rt = routeToday(); let bi = -1, bd = 1e9; rt.pts.forEach((p, i) => { const dd = map.distance(p, at); if (dd < bd) { bd = dd; bi = i; } });
+  if (bi >= 0 && bd < 300) out.push({kind: 'checkpoint', id: 'cp' + bi, ll: rt.pts[bi], label: `Route checkpoint ${bi + 1}`, sub: `${Math.round(bd)} m away`});
+  const sg = siegeId && S.siege && S.siege[siegeId] && S.siege[siegeId].task;
+  if (sg && sg.kind === 'flags') out.push({kind: 'flags', id: siegeId, ll: hexCenter(...siegeId.split(',').map(Number)), label: 'Siege flags', sub: 'Flags in this zone'});
+  return out;
+}
+function openReport(at) {
+  at = at || me || map.getCenter();
+  rp = {what: null, why: null, photo: null, faces: 0, blurred: false, list: nearbyThings(at), at};
+  rp.what = rp.list[0];
+  $('rpNote').value = ''; $('rpPhoto').innerHTML = ''; $('rpConsent').checked = false; $('rpConsentRow').style.display = 'none'; $('rpDisclaimer').style.display = 'none';
+  $('rpPhotoBtn').querySelector('span').textContent = 'Add a photo of the spot';
+  renderReport(); openM('mReport');
+}
+function renderReport() {
+  $('rpWhat').innerHTML = rp.list.map((t, i) => `<div class="item${rp.what === t ? ' on' : ''}" data-i="${i}"><div class="grow"><b>${esc(t.label)}</b><small>${esc(t.sub)}</small></div></div>`).join('');
+  $('rpWhat').querySelectorAll('[data-i]').forEach(el => el.onclick = () => { rp.what = rp.list[+el.dataset.i]; renderReport(); });
+  $$('#rpWhy button').forEach(b => { b.classList.toggle('on', b.dataset.v === rp.why); b.onclick = () => { rp.why = b.dataset.v; renderReport(); }; });
+}
+$('bReport').onclick = () => openReport();
+$('rpPhotoBtn').onclick = () => { $('rpPhotoIn').value = ''; $('rpPhotoIn').click(); };
+$('rpPhotoIn').onchange = async () => {
+  const f = $('rpPhotoIn').files[0]; if (!f) return;
+  let url = await shrink(f, 1024); // redrawing the image drops its hidden details (GPS, camera, time)
+  rp.blurred = false; rp.faces = 0;
+  if (NATIVE && P.SKNative && P.SKNative.blurFaces) { try { const r = await P.SKNative.blurFaces({image: url.split(',')[1]}); url = 'data:image/jpeg;base64,' + r.image; rp.faces = r.faces; rp.blurred = true; } catch (e) {} }
+  rp.photo = url;
+  $('rpPhoto').innerHTML = `<img src="${url}" alt=""><small>${rp.blurred ? (rp.faces ? `${rp.faces} face${rp.faces > 1 ? 's' : ''} blurred. ` : 'No faces found. ') : 'Face blurring happens in the iPhone app. '}Hidden location details removed.</small>`;
+  $('rpPhotoBtn').querySelector('span').textContent = 'Change photo';
+  $('rpConsentRow').style.display = ''; $('rpDisclaimer').style.display = '';
+};
+$('rpSend').onclick = () => {
+  if (!rp.why) { toast('Pick what\u2019s wrong'); return; }
+  if (rp.photo && !$('rpConsent').checked) { toast('Please tick the photo agreement'); return; }
+  if (rp.photo && !rp.blurred && NATIVE) { toast('Couldn\u2019t blur faces in this photo. Try another'); return; }
+  const t = rp.what, hid = hexId(t.ll);
+  // what the report records: the spot (zone/coin/checkpoint id and its map position), not the photo's hidden GPS
+  const rep2 = {id: Date.now(), kind: t.kind, ref: t.id, zone: hid, lat: +t.ll.lat.toFixed(5), lng: +t.ll.lng.toFixed(5), why: rp.why, note: $('rpNote').value.trim().slice(0, 300), photo: rp.photo ? 'attached' : null, t: Date.now(), status: 'pending'};
+  S.reports ||= []; S.reports.unshift(rep2); S.reports = S.reports.slice(0, 50);
+  if (['road', 'private', 'closed', 'dark'].includes(rp.why)) { (S.unsafe ||= {})[hid] = {why: rp.why, t: Date.now()}; }
+  if (t.kind === 'coin') gotToday().push(t.id);
+  const todayN = S.reports.filter(r => dayKey(new Date(r.t)) === dayKey()).length;
+  if (todayN <= 3) { S.tokens += 5; addPts(5); }
+  rtCache = null; S.rtGeo = null; save(); drawTokens(); drawRoute();
+  if (API.reports) fetch(API.reports, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...rep2, photo: rp.photo})}).catch(() => {});
+  $('mReport').classList.remove('on'); buzz('MEDIUM');
+  toast(todayN <= 3 ? 'Thanks! Spot hidden. +5 tokens now, +25 when confirmed' : 'Thanks! Spot hidden. (Daily report reward used up)');
+};
+
 async function boot() {
   let st = null;
   if (PREFS) { try { const r = await PREFS.get({key: KEY}); if (r && r.value) { const j = JSON.parse(r.value); if (j && j.v === 1) st = j; } } catch (e) {} }
@@ -2004,5 +2151,6 @@ async function boot() {
   if (!S.onboarded) { renderPick(); $('onb').classList.add('on'); }
   else boot2();
 }
+window.__sk.X = X; window.__sk.openReport = openReport; window.__sk.isDark = isDark; window.__sk.parkOpen = parkOpen; window.__sk.sunTimes = sunTimes; window.__sk.nightAdjust = nightAdjust; window.__sk.inPoly = inPoly; window.__sk.rivalOf = rivalOf; window.__sk.hexId = hexId; window.__sk.hexCenter = hexCenter; window.__sk.startSession = startSession; window.__sk.stopSession = stopSession; window.__sk.runRaids = runRaids; window.__sk.siegeState = siegeState; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
 boot();
 })();

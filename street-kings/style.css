@@ -468,3 +468,15 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .flag-ico{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#f6c12d;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.3);display:grid;place-items:center}
 .flag-ico b{transform:rotate(45deg);font-size:14px}
 .flag-ico.got{background:#22b573}
+
+/* v10 report + drops + night */
+textarea{width:100%;border:0;background:var(--card2);border-radius:14px;padding:12px 14px;font:500 15px/1.4 inherit;font-family:inherit;resize:none;color:inherit;box-sizing:border-box}
+.consent{display:flex;gap:10px;align-items:flex-start;font-size:14px;font-weight:600;margin-top:8px}
+.consent input{width:22px;height:22px;flex:none;accent-color:#f2692a;margin-top:1px}
+#rpPhoto img{width:100%;max-height:220px;object-fit:cover;border-radius:14px;margin-top:8px}
+#rpPhoto small{display:block;color:var(--mut);margin-top:4px}
+#rpWhat .item{cursor:pointer;border:2px solid transparent;border-radius:14px;padding:8px 10px}
+#rpWhat .item.on{border-color:#f2692a;background:#fff7f2}
+.tok-ico.drop{background:linear-gradient(135deg,#7ce7ff,#2ea8ff);color:#fff;border-color:#fff}
+.rtnote{display:block;font-size:12px;color:#7a5a00;background:#fff6d8;border-radius:8px;padding:4px 8px;margin-top:6px}
+#rpWhy button{flex:1 0 auto;white-space:nowrap;padding:9px 12px}
