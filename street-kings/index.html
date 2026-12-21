@@ -231,17 +231,19 @@
   <div class="toggle"><span>Keep screen on during sessions</span><label class="sw"><input type="checkbox" id="sAwake"><span></span></label></div>
   <div class="toggle"><span>Parks at night<small>Let night routes go through parks with unknown lighting</small></span><label class="sw"><input type="checkbox" id="sNightParks"><span></span></label></div>
   <div class="toggle"><span>Raid alerts<small>Tell me when rivals take or threaten my zones</small></span><label class="sw"><input type="checkbox" id="sRaid"><span></span></label></div>
-  <div class="toggle"><span>WalkWars Pro<small id="proNote">Photo calories, all trails, daily boost</small></span><button class="btn small" id="bPro">See Pro</button></div>
+  <div class="toggle"><span>WalkWars Pro<small id="proNote">Pro skins, all trails, daily boost</small></span><button class="btn small" id="bPro">See Pro</button></div>
   <div class="toggle"><span>Back up my data<small>Save a file you can restore on any phone</small></span><span style="display:flex;gap:6px"><button class="btn ghost small" id="bBackup">Save</button><button class="btn ghost small" id="bRestore">Restore</button></span><input type="file" id="restoreIn" accept="application/json,.json" hidden></div>
-  <div class="toggle"><span>Test mode<small>Tap the map to move your player</small></span><label class="sw"><input type="checkbox" id="sTest"><span></span></label></div>
+  <div class="toggle"><span>Practice mode<small>Tap the map or use Bot to move. Nothing counts on leaderboards and practice zones are removed when you switch it off</small></span><label class="sw"><input type="checkbox" id="sTest"><span></span></label></div>
   <div class="toggle"><span>Home privacy zone<small id="homeNote">Off</small></span><button class="btn ghost small" id="bHome"><span id="bHomeTxt">Set here</span></button></div>
   <div class="toggle"><span>Reset everything<small>Zones, tokens, logs and sessions</small></span><button class="btn ghost small" id="bReset">Reset</button></div>
+  <div class="toggle"><span>Privacy &amp; support<small>What we collect and how to reach us</small></span><span style="display:flex;gap:6px"><button class="btn ghost small" id="bPrivacy">Privacy</button><button class="btn ghost small" id="bSupport">Help</button></span></div>
+  <div class="toggle"><span>Delete my account<small>Removes your profile, zones and leaderboard entry from our server, and all data on this phone. Can’t be undone. Subscriptions are managed by Apple.</small></span><button class="btn ghost small danger" id="bDelAcct">Delete</button></div>
   <p class="note" style="margin-top:12px">Map data © OpenStreetMap contributors © CARTO · Imagery © Esri. Your data stays on this iPhone.</p>
 </div></div>
 <div class="modal" id="mFood"><div class="sheet tall"><div class="grab"></div>
   <h2>Add food <button data-close aria-label="Close">×</button></h2>
   <div class="field"><div class="seg box" id="fMeal"><button data-m="Breakfast">Breakfast</button><button data-m="Lunch">Lunch</button><button data-m="Dinner">Dinner</button><button data-m="Snack">Snack</button></div></div>
-  <div class="fsearch"><svg class="i"><use href="#i-search"/></svg><input id="fQ" placeholder="Search food, e.g. dosa, burrito" autocomplete="off"><button id="fPhoto" aria-label="Photo of your plate"><svg class="i"><use href="#i-camera"/></svg></button><input type="file" id="fPhotoIn" accept="image/*" capture="environment" hidden><button id="fScan" aria-label="Scan barcode"><svg class="i"><use href="#i-barcode"/></svg></button></div>
+  <div class="fsearch"><svg class="i"><use href="#i-search"/></svg><input id="fQ" placeholder="Search food, e.g. dosa, burrito" autocomplete="off"><button id="fPhoto" aria-label="Photo of your plate" hidden><svg class="i"><use href="#i-camera"/></svg></button><input type="file" id="fPhotoIn" accept="image/*" capture="environment" hidden><button id="fScan" aria-label="Scan barcode"><svg class="i"><use href="#i-barcode"/></svg></button></div>
   <div class="chips" id="fCats"></div>
   <div id="fPick" class="fpick"></div>
   <div class="list flist" id="fList"></div>

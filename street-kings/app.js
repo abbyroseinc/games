@@ -50,7 +50,9 @@ const fresh = () => ({
 let S = fresh();
 function loadLocal() { try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.v === 1) return j; } catch (e) {} return null; }
 let saveT = null;
+let gone = false;
 function save() {
+  if (gone) return;
   clearTimeout(saveT);
   saveT = setTimeout(() => {
     const txt = JSON.stringify(S);
@@ -519,6 +521,12 @@ document.addEventListener('visibilitychange', () => {
   else { SK.startTracking().catch(() => {}); refreshHealth(); runRaids(); renderAll(); }
 });
 function setTest(on) {
+  // on iPhone, test mode is "practice": nothing reaches the server, and switching it off removes what was earned in practice
+  if (NATIVE && on && !S.practice) S.practice = {pts: S.week.pts, tokens: S.tokens, own: []};
+  if (NATIVE && !on && S.practice) {
+    const pr = S.practice; S.practice = null; S.week.pts = pr.pts; S.tokens = Math.min(S.tokens, pr.tokens);
+    pr.own.forEach(id => { delete S.own[id]; delete S.zl[id]; }); redrawAllOwn(); toast('Practice over: practice zones and points removed'); renderAll();
+  }
   S.opts.test = on; $('sTest').checked = on; $('testBar').classList.toggle('on', on);
   if (on && !me) onPos(...(S.lastPos || DEFAULT), 0, 5, Date.now());
   save();
@@ -1001,6 +1009,20 @@ $('bHome').onclick = () => {
   rtCache = null; save(); renderSettings(); drawRivals(); drawRoute(); toast(S.home ? 'Home zone set' : 'Home zone cleared');
 };
 let resetArm = 0;
+const openLink = path => window.open(SV.url.replace(/\/$/, '') + path, '_blank');
+$('bPrivacy').onclick = () => openLink('/privacy'); $('bSupport').onclick = () => openLink('/support');
+let delArm = 0;
+$('bDelAcct').onclick = async () => {
+  if (Date.now() - delArm > 4000) { delArm = Date.now(); $('bDelAcct').textContent = 'Tap again to delete'; setTimeout(() => { $('bDelAcct').textContent = 'Delete'; }, 4000); return; }
+  $('bDelAcct').disabled = true; $('bDelAcct').textContent = 'Deleting…';
+  if (S.acct) {
+    try { const r = await api('/v1/account/delete', {own: Object.keys(S.own || {})}); if (!r.ok) throw 0; }
+    catch (e) { $('bDelAcct').disabled = false; $('bDelAcct').textContent = 'Delete'; toast('Couldn’t reach the server. Check your connection and try again.'); return; }
+  }
+  try { localStorage.removeItem(KEY); } catch (e) {}
+  gone = true; clearTimeout(saveT); toast('Your account is deleted');
+  setTimeout(() => location.reload(), 900);
+};
 $('bReset').onclick = () => {
   if (Date.now() - resetArm > 3000) { resetArm = Date.now(); $('bReset').textContent = 'Tap again'; return; }
   const keep = {name: S.name, team: S.team, onboarded: true, opts: S.opts};
@@ -1618,14 +1640,14 @@ function setPro(on, quiet) {
   if (cur === 'home') renderHome();
 }
 function openPro(from) {
-  const perks = [['camera', 'Photo calories', 'Snap your plate, get the calories. Unlimited (free: 3 a week).'], ['sparkle', 'Every trail colour', 'All shop trails free, plus the Pro season trails.'], ['bolt', 'Free boost every day', 'Double points for 30 minutes, once a day.'], ['crown', 'Pro crown', 'A crown next to your name on every leaderboard.']];
+  const perks = [['sparkle', 'Pro skins', 'Crown, hero cape, rainbow trail and gold-edged zones.'], ['sparkle', 'Every trail colour', 'All shop trails free, plus the Pro season trails.'], ['bolt', 'Free boost every day', 'Double points for 30 minutes, once a day.'], ['crown', 'Pro crown', 'A crown next to your name on every leaderboard.']];
   $('proBody').innerHTML = S.pro ? `<p class="note" style="margin-top:0">You're Pro. Thanks for backing WalkWars!</p>${perks.map(([i, b, s2]) => `<div class="perk"><span class="pi">${ic(i)}</span><div><b>${b}</b><small>${s2}</small></div></div>`).join('')}<button class="btn ghost wide" id="proManage" style="margin-top:10px">Manage subscription</button>`
     : `<p class="note" style="margin-top:0">Everything you use today stays free. No ads, ever. Pro adds:</p>
     ${perks.map(([i, b, s2]) => `<div class="perk"><span class="pi">${ic(i)}</span><div><b>${b}</b><small>${s2}</small></div></div>`).join('')}
     ${proPlans.map((p, i) => `<div class="plan${i === proSel ? ' on' : ''}" data-p="${i}"><div><b>${p.per === 'year' ? 'Yearly' : 'Monthly'} ${p.per === 'year' ? '<span class="tag">SAVE 37%</span>' : ''}</b><small>${p.trial ? p.trial + ' free, then ' : ''}${p.price} a ${p.per}</small></div><span class="pr">${p.price}</span></div>`).join('')}
     <button class="btn wide" id="proBuy" style="margin-top:14px">${proPlans[proSel].trial ? 'Start free week' : 'Go Pro'}</button>
     <button class="btn ghost wide" id="proRestore" style="margin-top:8px">Restore purchases</button>
-    ${S.opts.test ? '<button class="btn ghost wide" id="proTest" style="margin-top:8px">Turn on Pro (test mode)</button>' : ''}
+    ${S.opts.test && !NATIVE ? '<button class="btn ghost wide" id="proTest" style="margin-top:8px">Turn on Pro (test mode)</button>' : ''}
     <p class="fine">Billed through your Apple ID. Renews automatically unless you cancel at least 24 hours before the end of the period; cancel anytime in Settings › Apple ID › Subscriptions. Bought Pro on another phone? Tap Restore purchases.</p>`;
   $('proBody').querySelectorAll('[data-p]').forEach(el => el.onclick = () => { proSel = +el.dataset.p; openPro(from); });
   const b = $('proBuy'); if (b) b.onclick = buyPro;
@@ -1650,7 +1672,7 @@ function proCardHTML() {
     const today2 = dayNum(), used = S.proBoost === today2;
     return used ? '' : `<div class="procard" id="proBoostBtn">${ic('bolt')}<div class="grow"><b>Your free Pro boost</b><small>Double points for 30 minutes. Tap to use it now.</small></div></div>`;
   }
-  return `<div class="procard" id="proOpen">${ic('crown')}<div class="grow"><b>WalkWars Pro</b><small>Photo calories, all trails, a free boost daily.${proPlans[0].trial ? ' First week free.' : ''}</small></div></div>`;
+  return `<div class="procard" id="proOpen">${ic('crown')}<div class="grow"><b>WalkWars Pro</b><small>Pro skins, all trails, a free boost daily.${proPlans[0].trial ? ' First week free.' : ''}</small></div></div>`;
 }
 
 /* ================= Home Screen widget ================= */
@@ -1699,7 +1721,7 @@ X.home = () => {
 };
 X.settings = () => {
   $('sRaid').checked = !!S.opts.raids; $('sNightParks').checked = !!S.opts.nightParks;
-  $('proNote').textContent = S.pro ? 'You’re Pro 👑' : 'Photo calories, all trails, daily boost';
+  $('proNote').textContent = S.pro ? 'You’re Pro 👑' : 'Pro skins, all trails, daily boost';
   $('bPro').textContent = S.pro ? 'Manage' : 'See Pro';
 };
 $('sRaid').onchange = async () => {
@@ -2189,10 +2211,10 @@ async function ensureAccount() {
   } catch (e) {}
   regBusy = false; return !!S.acct;
 }
-X.onClaim = ((orig) => (id, p) => { orig && orig(id, p); (S.claimQ ||= []).push(id); if (S.claimQ.length > 300) S.claimQ = S.claimQ.slice(-300); })(X.onClaim);
+X.onClaim = ((orig) => (id, p) => { orig && orig(id, p); if (S.practice) { S.practice.own.push(id); return; } (S.claimQ ||= []).push(id); if (S.claimQ.length > 300) S.claimQ = S.claimQ.slice(-300); })(X.onClaim);
 let syncBusy = false, lastSync = 0;
 async function serverSync(force) {
-  if (syncBusy || !serverReady()) return;
+  if (gone || S.practice || syncBusy || !serverReady()) return;
   if (!force && Date.now() - lastSync < 45000) return;
   if (!await ensureAccount()) return;
   const p = herePos(); if (!p) return;
@@ -2370,7 +2392,7 @@ async function buyPack(k) {
     catch (e) { if (!String(e && e.message || e).includes('cancel')) toast('Purchase didn’t go through. You weren’t charged.'); }
     return;
   }
-  if (S.opts.test) { (S.packs ||= []).push(k); save(); toast(`${p.name} unlocked (test mode)`); renderWardrobe(); return; }
+  if (S.opts.test && !NATIVE) { (S.packs ||= []).push(k); save(); toast(`${p.name} unlocked (test mode)`); renderWardrobe(); return; }
   toast('Buying works in the iPhone app');
 }
 async function restorePacks() {
