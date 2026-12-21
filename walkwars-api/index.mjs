@@ -195,7 +195,7 @@ export async function seedWorld(per = 21, budgetMs = 240000) {
 // Needs env: MAPKIT_KEY (the .p8 private key text), MAPKIT_KEY_ID, APPLE_TEAM_ID. The key never leaves the server.
 const b64u = buf => Buffer.from(buf).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 const mapkitReady = () => !!(process.env.MAPKIT_KEY && process.env.MAPKIT_KEY_ID && process.env.APPLE_TEAM_ID);
-const pem = () => { const k = process.env.MAPKIT_KEY.replace(/\\n/g, '\n').trim(); return k.includes('BEGIN') ? k : '-----BEGIN PRIVATE KEY-----\n' + k.replace(/\s+/g, '').match(/.{1,64}/g).join('\n') + '\n-----END PRIVATE KEY-----'; };
+const pem = () => { const b = process.env.MAPKIT_KEY.replace(/\\n/g, '\n').replace(/-----(BEGIN|END)[A-Z ]*-----/g, '').replace(/[^A-Za-z0-9+/=]/g, ''); return '-----BEGIN PRIVATE KEY-----\n' + b.match(/.{1,64}/g).join('\n') + '\n-----END PRIVATE KEY-----\n'; };
 const es256 = data => crypto.sign('sha256', Buffer.from(data), {key: pem(), dsaEncoding: 'ieee-p1363'});
 function mapkitToken() {
   const now = Math.floor(Date.now() / 1000);
