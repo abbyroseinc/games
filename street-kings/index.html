@@ -52,6 +52,7 @@
   <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/></symbol>
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol><symbol id="i-barcode" viewBox="0 0 24 24"><path d="M4 6v12M7 6v12M10 6v12M14 6v12M17 6v12M20 6v12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol><symbol id="i-swords" viewBox="0 0 24 24"><path d="M4 4l9 9M20 4l-9 9M7 17l-3 3M17 17l3 3M5 14l5 5M19 14l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></symbol><symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 10h16M9 3v4M15 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8C10 4 6 4 7 7c.5 1 5 1 5 1Zm0 0c2-4 6-4 5-1-.5 1-5 1-5 1Z"/></symbol>
   <symbol id="i-steps" viewBox="0 0 24 24"><path d="M6 14c-1.5 0-2.5-2-2.5-5S4.5 3 6.5 3 9 5.5 8.5 8 7.5 14 6 14ZM5 17h3.5M16 20c1.5 0 2.5-2 2.5-5s-1-6-3-6-2.5 2.5-2 5 1 6 2.5 6ZM15 23h3.5"/></symbol>
 </svg>
@@ -65,8 +66,12 @@
   </div>
   <div class="card"><div class="daystrip" id="dayStrip"></div></div>
   <div id="chestBox"></div>
+  <div id="raidBox"></div>
   <div class="card" id="routeCard"></div>
   <div class="card" id="homeRank"></div>
+  <div class="duo"><div class="card mini2" id="warCard"></div><div class="card mini2" id="seasonCard"></div></div>
+  <div class="card" id="chalCard"></div>
+  <div id="proCard"></div>
   <div class="card">
     <div class="hero"><div class="ringwrap"><svg id="hRing" width="96" height="96" viewBox="0 0 96 96"></svg><b id="hPct">0<small>/100</small></b></div>
       <div><h3 id="hHeadline">Ready to roll</h3><p id="hSub">Hit your steps, water and active minutes to fill the ring.</p></div></div>
@@ -211,6 +216,9 @@
   <div class="toggle"><span>Daily reminder<small>6pm nudge about your route and raids</small></span><label class="sw"><input type="checkbox" id="sDaily"><span></span></label></div>
   <div class="toggle"><span>Save water to Apple Health</span><label class="sw"><input type="checkbox" id="sHealthWater"><span></span></label></div>
   <div class="toggle"><span>Keep screen on during sessions</span><label class="sw"><input type="checkbox" id="sAwake"><span></span></label></div>
+  <div class="toggle"><span>Raid alerts<small>Tell me when rivals take or threaten my zones</small></span><label class="sw"><input type="checkbox" id="sRaid"><span></span></label></div>
+  <div class="toggle"><span>Street Kings Pro<small id="proNote">Photo calories, all trails, daily boost</small></span><button class="btn small" id="bPro">See Pro</button></div>
+  <div class="toggle"><span>Back up my data<small>Save a file you can restore on any phone</small></span><span style="display:flex;gap:6px"><button class="btn ghost small" id="bBackup">Save</button><button class="btn ghost small" id="bRestore">Restore</button></span><input type="file" id="restoreIn" accept="application/json,.json" hidden></div>
   <div class="toggle"><span>Test mode<small>Tap the map to move your player</small></span><label class="sw"><input type="checkbox" id="sTest"><span></span></label></div>
   <div class="toggle"><span>Home privacy zone<small id="homeNote">Off</small></span><button class="btn ghost small" id="bHome"><span id="bHomeTxt">Set here</span></button></div>
   <div class="toggle"><span>Reset everything<small>Zones, tokens, logs and sessions</small></span><button class="btn ghost small" id="bReset">Reset</button></div>
@@ -219,7 +227,7 @@
 <div class="modal" id="mFood"><div class="sheet tall"><div class="grab"></div>
   <h2>Add food <button data-close aria-label="Close">×</button></h2>
   <div class="field"><div class="seg box" id="fMeal"><button data-m="Breakfast">Breakfast</button><button data-m="Lunch">Lunch</button><button data-m="Dinner">Dinner</button><button data-m="Snack">Snack</button></div></div>
-  <div class="fsearch"><svg class="i"><use href="#i-search"/></svg><input id="fQ" placeholder="Search food, e.g. dosa, burrito" autocomplete="off"><button id="fScan" aria-label="Scan barcode"><svg class="i"><use href="#i-barcode"/></svg></button></div>
+  <div class="fsearch"><svg class="i"><use href="#i-search"/></svg><input id="fQ" placeholder="Search food, e.g. dosa, burrito" autocomplete="off"><button id="fPhoto" aria-label="Photo of your plate"><svg class="i"><use href="#i-camera"/></svg></button><input type="file" id="fPhotoIn" accept="image/*" capture="environment" hidden><button id="fScan" aria-label="Scan barcode"><svg class="i"><use href="#i-barcode"/></svg></button></div>
   <div class="chips" id="fCats"></div>
   <div id="fPick" class="fpick"></div>
   <div class="list flist" id="fList"></div>
@@ -242,6 +250,22 @@
   <h2 id="ctTitle">Pick a country <button data-close aria-label="Close">×</button></h2>
   <div class="fsearch"><svg class="i"><use href="#i-search"/></svg><input id="ctQ" placeholder="Search countries" autocomplete="off"></div>
   <div class="list" id="ctList"></div>
+</div></div>
+<div class="modal" id="mSeason"><div class="sheet tall"><div class="grab"></div>
+  <h2 id="seTitle">Season <button data-close aria-label="Close">×</button></h2>
+  <div id="seBody"></div>
+</div></div>
+<div class="modal" id="mChal"><div class="sheet tall"><div class="grab"></div>
+  <h2>Challenges <button data-close aria-label="Close">×</button></h2>
+  <div id="chBody"></div>
+</div></div>
+<div class="modal" id="mWar"><div class="sheet"><div class="grab"></div>
+  <h2>Weekend crew war <button data-close aria-label="Close">×</button></h2>
+  <div id="warBody"></div>
+</div></div>
+<div class="modal" id="mPro"><div class="sheet tall"><div class="grab"></div>
+  <h2>Street Kings Pro <button data-close aria-label="Close">×</button></h2>
+  <div id="proBody"></div>
 </div></div>
 <div class="modal" id="mShop"><div class="sheet"><div class="grab"></div>
   <h2>Shop <span style="display:flex;gap:8px;align-items:center"><span class="pill" style="box-shadow:none;background:var(--card2);font-size:14px"><span class="coin"></span><span id="shopBal">0</span></span><button data-close aria-label="Close">×</button></span></h2>

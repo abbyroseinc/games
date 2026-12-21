@@ -9,6 +9,7 @@ const CAP = window.Capacitor;
 const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
 const P = NATIVE ? (CAP.Plugins || {}) : {};
 const SK = P.SKNative, PREFS = P.Preferences, HAPT = P.Haptics, NOTIF = P.LocalNotifications;
+const X = {}; // feature hooks filled in by features.js
 const ic = (name, style = '') => `<svg class="i"${style ? ` style="${style}"` : ''}><use href="#i-${name}"/></svg>`;
 
 /* ---------------- crews + AI rivals ---------------- */
@@ -82,6 +83,7 @@ function addPts(p) {
   const before = lvlOf(S.xp);
   if (S.week.id !== weekKey()) S.week = {id: weekKey(), pts: 0};
   S.week.pts += p; S.xp += p;
+  X.onPts && X.onPts(p);
   const after = lvlOf(S.xp);
   if (after > before) setTimeout(() => { toast('Level up! You are level ' + after); buzz('HEAVY'); }, 700);
 }
@@ -148,6 +150,7 @@ function runRaids() {
     if (hash(q, r, d, 9) < 0.035) { delete S.own[id]; lost++; }
   }
   if (lost) setTimeout(() => toast(`Rivals took ${lost} of your zones. Take them back!`), 1800);
+  X.afterRaids && X.afterRaids(lost);
   save();
 }
 function payDaily() {
@@ -270,7 +273,21 @@ const classify = v => v < 0.5 ? 'Idle' : v < 2.6 ? 'Walking' : v < 5 ? 'Running'
 map.on('dragstart', () => { follow = false; });
 $('bMe').onclick = () => { follow = true; if (me) map.setView(me, Math.max(map.getZoom(), 17)); };
 
-function onPos(lat, lng, speed, acc, time, alt, vacc) {
+let smooth = null, cheat = {jumps: 0, fake: false, warned: false};
+function onPos(lat, lng, speed, acc, time, alt, vacc, simulated) {
+  // anti-cheat: apps that fake GPS are reported by iOS; big jumps between fixes are ignored
+  if (!simulated && cheat.fake && Date.now() - (cheat.at || 0) > 6e4) cheat.fake = false; // real GPS again for a minute
+  if (simulated && !S.opts.test) { cheat.fake = true; cheat.at = Date.now(); if (!cheat.warned) { cheat.warned = true; toast('Fake GPS detected. Zones and points are paused.'); } }
+  if (me && lastFix && !S.opts.test) {
+    const jd = map.distance(lastFix.ll, L.latLng(lat, lng)), jt = Math.max(.5, (time - lastFix.t) / 1000);
+    if (jd > 250 && jd / jt > 60) { cheat.jumps++; if (sess) sess.jumps = (sess.jumps || 0) + 1; lastFix = {ll: L.latLng(lat, lng), t: time}; smooth = null; return; }
+  }
+  // smooth real GPS so the line does not zigzag: weak fixes move the dot less
+  if (!S.opts.test && acc > 0) {
+    if (!smooth || (lastFix && time - lastFix.t > 15000)) smooth = [lat, lng];
+    else { const k = Math.max(.25, Math.min(1, 12 / acc)); smooth = [smooth[0] + (lat - smooth[0]) * k, smooth[1] + (lng - smooth[1]) * k]; }
+    lat = smooth[0]; lng = smooth[1];
+  }
   const ll = L.latLng(lat, lng), first = !me;
   me = ll; S.lastPos = [lat, lng];
   if (!meMark) meMark = L.marker(ll, {icon: L.divIcon({className: '', html: '<div class="me-ico"></div>', iconSize: [22, 22], iconAnchor: [11, 11]}), zIndexOffset: 1000, interactive: false}).addTo(map);
@@ -280,7 +297,7 @@ function onPos(lat, lng, speed, acc, time, alt, vacc) {
   let v = speed;
   if (!(v >= 0) && lastFix) v = map.distance(lastFix.ll, ll) / Math.max(.5, (time - lastFix.t) / 1000);
   if (!(v >= 0)) v = 0;
-  const good = !(acc > 50);
+  const good = !(acc > 35) && !(cheat.fake && !S.opts.test);
   speeds.push(good ? v : 0); if (speeds.length > 5) speeds.shift();
   const med = [...speeds].sort((a, b) => a - b)[Math.floor(speeds.length / 2)];
   const mode = classify(med), M = MODES[mode];
@@ -299,11 +316,15 @@ function onPos(lat, lng, speed, acc, time, alt, vacc) {
       }
     }
     const lastR = sess.route[sess.route.length - 1];
-    if (!lastR || map.distance(L.latLng(lastR[0], lastR[1]), ll) >= 8) sess.route.push([+lat.toFixed(6), +lng.toFixed(6)]);
+    const addPt = !lastR || map.distance(L.latLng(lastR[0], lastR[1]), ll) >= 6;
+    if (addPt) sess.route.push([+lat.toFixed(6), +lng.toFixed(6)]);
     if (alt != null && vacc > 0 && vacc < 20) { if (sess.lastAlt == null) sess.lastAlt = alt; else if (Math.abs(alt - sess.lastAlt) > 3) { if (alt > sess.lastAlt) sess.elev += alt - sess.lastAlt; sess.lastAlt = alt; } }
-    if (trail) trail.addLatLng(ll); else trail = L.polyline([ll], {renderer: svgR, color: S.trail, weight: 5, opacity: .9, lineCap: 'round', lineJoin: 'round'}).addTo(map);
-    if (mode !== 'Idle') {
+    if (trail) { if (addPt) trail.addLatLng(ll); } else trail = L.polyline([ll], {renderer: svgR, color: S.trail, weight: 5, opacity: .9, lineCap: 'round', lineJoin: 'round'}).addTo(map);
+    const tooFast = med > 45; // over ~100 mph: not counted
+    if (tooFast && !sess.fastWarned) { sess.fastWarned = true; toast('Too fast to count. Zones pause above 100 mph.'); }
+    if (mode !== 'Idle' && !tooFast) {
       const id = hexId(ll);
+      if (S.own[id] && Date.now() - S.own[id] > 36e5) { S.own[id] = Date.now(); X.onDefend && X.onDefend(id); } // passing through your zone defends it from raids
       if (!S.own[id]) {
         const [q, r] = id.split(',').map(Number), was = rivalOf(q, r), stolen = was && was !== S.team;
         S.own[id] = Date.now(); drawOwn(id);
@@ -311,13 +332,17 @@ function onPos(lat, lng, speed, acc, time, alt, vacc) {
         if (sess.hexes.length < 400) sess.hexes.push(id);
         addPts(p); sess.zones++; sess.pts += p; today().zones++;
         if (stolen) { S.steals++; today().steals++; drawRivals(); }
+        X.onClaim && X.onClaim(id, p);
         toast(stolen ? `Taken from ${TEAMS[was].name}! +${p}` : `Zone claimed +${p}`); buzz('LIGHT');
       }
     }
-    $('modeTxt').textContent = mode === 'Idle' ? 'Paused' : mode;
+    $('modeTxt').textContent = cheat.fake ? 'Fake GPS' : mode === 'Idle' ? 'Paused' : mode;
     $('modeSub').textContent = mode === 'Idle' ? 'Start moving to claim zones' : (S.units === 'mi' ? (med * 2.237).toFixed(1) + ' mph' : (med * 3.6).toFixed(1) + ' km/h') + ' · ' + M.mult + '× points';
     $('modeUse').setAttribute('href', '#i-' + M.ic);
     $('mult').textContent = '×' + M.mult;
+    $('modeSub').classList.toggle('gpswarn', !good);
+    if (cheat.fake) $('modeSub').textContent = 'Turn off location-faking apps to earn zones';
+    else if (!good) $('modeSub').textContent = 'Weak GPS. Still recording; zones wait for a better signal';
   }
   if (good) { collectNear(ll, sess ? M.mult : 1); checkRoute(ll); }
   lastFix = {ll, t: time};
@@ -368,7 +393,7 @@ async function startSession() {
     if (S.opts.awake) SK.keepAwake({on: true}).catch(() => {});
   }
   sess = {t0: Date.now(), m: 0, zones: 0, tokens: 0, pts: 0, byMode: {}, activeSec: 0, route: me ? [[me.lat, me.lng]] : [], splits: [], elev: 0, lastAlt: null, hexes: []};
-  speeds = []; lastFix = me ? {ll: me, t: Date.now()} : null;
+  speeds = []; lastFix = me ? {ll: me, t: Date.now()} : null; cheat.warned = false;
   if (trail) { map.removeLayer(trail); trail = null; }
   recUI(true);
   $('modeTxt').textContent = 'Waiting for movement'; $('modeSub').textContent = 'Start moving to claim zones'; $('mult').textContent = '×0';
@@ -385,7 +410,8 @@ function stopSession() {
   if (dur > 20 || s.m > 30) {
     const step = Math.max(1, Math.ceil(s.route.length / 500));
     S.sessions.unshift({t: s.t0, dur, m: s.m, zones: s.zones, tokens: s.tokens, pts: s.pts, byMode: s.byMode, activeSec: s.activeSec,
-      route: s.route.filter((_, i) => i % step === 0 || i === s.route.length - 1), splits: s.splits, unit: S.units, elev: Math.round(s.elev), hexes: s.hexes});
+      route: s.route.filter((_, i) => i % step === 0 || i === s.route.length - 1), splits: s.splits, unit: S.units, elev: Math.round(s.elev), hexes: s.hexes, flags: {jumps: s.jumps || 0, fake: cheat.fake}});
+    X.onSession && X.onSession(S.sessions[0]);
     S.sessions = S.sessions.slice(0, 300);
     const tm = topMode(s);
     $('sumStats').innerHTML = [
@@ -412,7 +438,7 @@ function startBrowserGPS() {
   } catch (e) { setTest(true); }
 }
 if (NATIVE && SK) {
-  SK.addListener('location', d => { if (!S.opts.test) onPos(d.lat, d.lng, d.speed, d.accuracy, d.time, d.alt, d.vacc); });
+  SK.addListener('location', d => { if (!S.opts.test) onPos(d.lat, d.lng, d.speed, d.accuracy, d.time, d.alt, d.vacc, d.sim); });
   SK.addListener('locationError', () => {});
 }
 async function startGPS() {
@@ -432,13 +458,19 @@ function setTest(on) {
   save();
 }
 $$('#testBar button').forEach(b => b.onclick = () => { simSpeed = +b.dataset.s; $$('#testBar button').forEach(x => x.classList.toggle('on', x === b)); });
-map.on('click', e => { if (S.opts.test) { simTarget = e.latlng; follow = true; } else zoneInfo(e.latlng); });
+map.on('click', e => { if (S.opts.test) { if (bot) { toast('The bot is moving. Tap Bot to stop it first.'); return; } simTarget = e.latlng; follow = true; } else zoneInfo(e.latlng); });
 map.on('contextmenu', e => zoneInfo(e.latlng));
 /* ---------------- test bot: walks today's route and grabs tokens on the way, at 4x speed ---------------- */
 let bot = null;
 function botNext() {
   if (!me) return null;
   const rt = routeToday(), nextCp = rt.pts.findIndex((_, i) => !rt.done.includes(i));
+  if (rt.line && rt.line.length > 2) { // follow the streets: one lap of the route line from the nearest point
+    if (bot.li == null) { let bi = 0, bd = 1e9; rt.line.forEach((p, i) => { const d = map.distance(me, L.latLng(p[0], p[1])); if (d < bd) { bd = d; bi = i; } }); bot.li = bi; bot.steps = 0; }
+    if (bot.steps > rt.line.length) return null;
+    bot.steps++; bot.li = (bot.li + 1) % rt.line.length;
+    return L.latLng(rt.line[bot.li][0], rt.line[bot.li][1]);
+  }
   if (bot.detours < 3) { // grab a token close by first
     const t = tokensAround(me, 1).filter(t => map.distance(t.ll, me) < 90).sort((a, b) => map.distance(a.ll, me) - map.distance(b.ll, me))[0];
     if (t) { bot.detours++; return t.ll; }
@@ -458,6 +490,7 @@ $('botBtn').onclick = async () => {
   if (!me) onPos(...(S.lastPos || DEFAULT), 0, 5, Date.now());
   show('map');
   if (!sess) await startSession();
+  simTarget = null;
   bot = {start: me, detours: 0, home: false, t: Date.now(), target: null, speed: simSpeed};
   $('botBtn').classList.add('on'); follow = true; map.setZoom(17); toast('Bot is walking today’s route at 4× speed');
   bot.iv = setInterval(() => {
@@ -472,7 +505,7 @@ $('botBtn').onclick = async () => {
 };
 window.__sk = {get S() { return S; }, get sess() { return sess; }, get me() { return me; }, routeToday, onPos, tokensAround, openChest, shareCard, renderCard, get bot() { return bot; }};
 setInterval(() => {
-  if (!S.opts.test || !simTarget || !me) return;
+  if (!S.opts.test || !simTarget || !me || bot) return;
   const d = map.distance(me, simTarget), step = simSpeed * .5;
   if (d <= step) { onPos(simTarget.lat, simTarget.lng, simSpeed, 5, Date.now()); simTarget = null; setTimeout(() => { if (!simTarget && me) onPos(me.lat, me.lng, 0, 5, Date.now()); }, 600); return; }
   const f = step / d; onPos(me.lat + (simTarget.lat - me.lat) * f, me.lng + (simTarget.lng - me.lng) * f, simSpeed, 5, Date.now());
@@ -580,6 +613,7 @@ function renderHome() {
   $('chestBox').innerHTML = chestHTML(); if ($('chestBtn')) $('chestBtn').onclick = openChest;
   $('routeCard').innerHTML = routeCardHTML(); $('rtShow').onclick = showRoute;
   $('homeRank').innerHTML = homeRankHTML(); $('hrAll').onclick = () => show('rank');
+  X.home && X.home();
   const m = metrics(), w = sum(today().water);
   const parts = [m.steps / S.goals.steps, w / S.goals.water, m.act / 1800].map(x => Math.min(1, x));
   const score = Math.round(sum(parts) / 3 * 100);
@@ -815,7 +849,7 @@ function leaderboard(scope = S.rkScope) {
   if (rank <= pl.length) { pl.splice(rank - 1, 0, me); }
   return {pl, me, size, rank};
 }
-function rankRow(p, place) { return `<div class="rank${p.me ? ' me' : ''}"><span class="n">${num(place)}</span>${avatar(p.n, p.t)}<span class="nm">${flagHTML(p.cc)}${esc(p.n)}${p.me ? ' (you)' : ''}<small>${esc(TEAMS[p.t].name)}</small></span><span class="pt">${num(p.p)}</span></div>`; }
+function rankRow(p, place) { return `<div class="rank${p.me ? ' me' : ''}"><span class="n">${num(place)}</span>${avatar(p.n, p.t)}<span class="nm">${flagHTML(p.cc)}${esc(p.n)}${p.me && S.pro ? '<span class="pro-crown">👑</span>' : ''}${p.me ? ' (you)' : ''}<small>${esc(TEAMS[p.t].name)}</small></span><span class="pt">${num(p.p)}</span></div>`; }
 function renderRank() {
   $('weekLbl').textContent = 'Week of ' + weekStart().toLocaleDateString(undefined, {month: 'long', day: 'numeric'}) + ' · resets Monday';
   $$('#rkScope button').forEach(b => b.classList.toggle('on', b.dataset.sc === S.rkScope));
@@ -879,6 +913,7 @@ $('hAv').onclick = () => { renderProfile(); openM('mProf'); };
 $('sNat').onclick = () => pickCountry('Your nationality', cc => { S.nat = cc; save(); renderSettings(); });
 function renderSettings() {
   $('sNat').textContent = natLabel();
+  X.settings && X.settings();
   $('sName').value = S.name; $('sSteps').value = S.goals.steps; $('sWater').value = S.goals.water;
   $('sRemind').checked = S.opts.remind; $('sDaily').checked = S.opts.daily; $('sHealthWater').checked = S.opts.healthWater; $('sAwake').checked = S.opts.awake; $('sTest').checked = S.opts.test;
   $$('#sUnits button').forEach(b => b.classList.toggle('on', b.dataset.u === S.units));
@@ -927,7 +962,7 @@ let resetArm = 0;
 $('bReset').onclick = () => {
   if (Date.now() - resetArm > 3000) { resetArm = Date.now(); $('bReset').textContent = 'Tap again'; return; }
   const keep = {name: S.name, team: S.team, onboarded: true, opts: S.opts};
-  S = Object.assign(fresh(), keep); save(); redrawAllOwn(); drawTokens(); drawRivals(); renderAll(); $('bReset').textContent = 'Reset'; toast('All data reset');
+  S = Object.assign(fresh(), keep); X.init(); save(); redrawAllOwn(); drawTokens(); drawRivals(); renderAll(); $('bReset').textContent = 'Reset'; toast('All data reset');
 };
 
 /* ---------------- crew legend ---------------- */
@@ -957,13 +992,16 @@ function routeToday() {
     pts.push(L.latLng(lat + dy / 111320, lng + dx / (111320 * Math.cos(lat * Math.PI / 180))));
   }
   let len = 0; for (let i = 0; i < n; i++) len += pts[i].distanceTo(pts[(i + 1) % n]);
-  rtCache = {key, pts, len: len * 1.25, done: S.rt.done, reward: 300, per: 40};
+  const g = S.rtGeo && S.rtGeo.key === key ? S.rtGeo : null;
+  rtCache = {key, pts: g ? g.wps.map(p => L.latLng(p[0], p[1])) : pts, len: g ? g.len : len * 1.25, done: S.rt.done, reward: 300, per: 40, line: g ? g.line : null};
+  if (!g) X.fetchRoute && X.fetchRoute(rtCache, pts);
   return rtCache;
 }
 function drawRoute() {
   rtLayer.clearLayers();
   const rt = routeToday(), next = rt.pts.findIndex((_, i) => !rt.done.includes(i));
-  L.polyline(rt.pts.concat([rt.pts[0]]), {renderer: svgR, color: '#1b1b1f', weight: 3, opacity: .55, dashArray: '2 9', lineCap: 'round', interactive: false}).addTo(rtLayer);
+  if (rt.line) L.polyline(rt.line, {renderer: svgR, color: '#1b1b1f', weight: 4, opacity: .5, dashArray: '1 8', lineCap: 'round', lineJoin: 'round', interactive: false}).addTo(rtLayer);
+  else L.polyline(rt.pts.concat([rt.pts[0]]), {renderer: svgR, color: '#1b1b1f', weight: 3, opacity: .55, dashArray: '2 9', lineCap: 'round', interactive: false}).addTo(rtLayer);
   rt.pts.forEach((p, i) => L.marker(p, {icon: L.divIcon({className: '', html: `<div class="cp-ico${rt.done.includes(i) ? ' done' : i === next ? ' next' : ''}"><b>${rt.done.includes(i) ? '✓' : i + 1}</b></div>`, iconSize: [30, 30], iconAnchor: [15, 30]}), zIndexOffset: 500, interactive: false}).addTo(rtLayer));
 }
 function checkRoute(ll) {
@@ -1149,11 +1187,11 @@ function renderShop() {
   $('shopBoosts').querySelectorAll('[data-b]').forEach(el => el.onclick = () => buyBoost(el.dataset.b));
   $('shopTrails').innerHTML = TRAILS.map(([c, n, cost]) => {
     const own = S.trails.includes(c);
-    return `<button data-c="${c}" class="${S.trail === c ? 'on' : ''}"><i style="background:${c}"></i>${n}<small>${own ? (S.trail === c ? 'Using' : 'Owned') : cost}</small></button>`;
+    return `<button data-c="${c}" class="${S.trail === c ? 'on' : ''}"><i style="background:${c}"></i>${n}<small>${own ? (S.trail === c ? 'Using' : 'Owned') : S.pro ? 'Free with Pro' : cost}</small></button>`;
   }).join('');
   $('shopTrails').querySelectorAll('[data-c]').forEach(el => el.onclick = () => {
     const t = TRAILS.find(x => x[0] === el.dataset.c);
-    if (!S.trails.includes(t[0])) { if (S.tokens < t[2]) { toast('Not enough tokens'); return; } S.tokens -= t[2]; S.trails.push(t[0]); toast(t[1] + ' trail unlocked'); buzz('HEAVY'); }
+    if (!S.trails.includes(t[0])) { const cost = S.pro ? 0 : t[2]; if (S.tokens < cost) { toast('Not enough tokens'); return; } S.tokens -= cost; S.trails.push(t[0]); toast(t[1] + ' trail unlocked'); buzz('HEAVY'); }
     S.trail = t[0]; if (trail) trail.setStyle({color: S.trail}); save(); renderShop(); hud();
   });
 }
@@ -1211,13 +1249,415 @@ function boot2() {
   redrawAllOwn(); runRaids(); payDaily(); drawRivals(); drawTokens(); drawRoute();
   $('testBar').classList.toggle('on', S.opts.test);
   if (S.opts.test && !me) onPos(...(S.lastPos || DEFAULT), 0, 5, Date.now());
-  startGPS(); refreshHealth(); hud(); renderHome();
+  startGPS(); refreshHealth(); hud(); renderHome(); X.boot();
 }
+/* ===================== features ===================== */
+/* Street Kings: raids, challenges, crew wars, seasons, street routes, photo calories, Pro, widget, backup.
+   Loaded after app.js and shares its globals. */
+const API = {
+  foodPhoto: '',   // AWS Lambda URL for photo calories (see aws/food-photo). Empty until the server is live.
+  router: 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/' // free OpenStreetMap walking router
+};
+
+// defaults for new saved fields (run after the saved game loads)
+X.init = () => {
+  S.ch ||= []; S.war ||= {}; S.season ||= {}; S.seasonTrails ||= []; S.stats ||= {zones: 0, wins: 0, losses: 0, wars: 0};
+  S.photo ||= {wk: '', n: 0}; S.proBoost ||= 0;
+  if (S.opts.raids == null) S.opts.raids = true;
+  for (const [c, n] of S.seasonTrails) if (!TRAILS.some(t => t[0] === c)) TRAILS.push([c, n, 0]);
+};
+
+const HR = 36e5, DAY = 864e5;
+const fmtLeft = ms => { ms = Math.max(0, ms); const d = Math.floor(ms / DAY), h = Math.floor(ms % DAY / HR), m = Math.floor(ms % HR / 6e4); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
+const rivalCrews = () => Object.keys(TEAMS).filter(k => k !== S.team);
+
+/* ================= hooks from the game ================= */
+X.onClaim = (id) => {
+  S.stats.zones++;
+  const w = warNow(); if (w.live) { if (S.war.id !== w.id) S.war = {id: w.id, mine: 0, paid: false}; S.war.mine++; }
+};
+X.onDefend = () => {};
+X.onPts = (p) => {
+  const id = seasonId(); if (S.season.id !== id) S.season = {id, pts: 0, got: []};
+  const before = Math.floor(S.season.pts / TIER); S.season.pts += p;
+  const after = Math.min(30, Math.floor(S.season.pts / TIER));
+  for (let t = before + 1; t <= after; t++) grantTier(t);
+};
+X.onSession = () => { scheduleRaidAlerts(); pushWidget(); };
+X.afterRaids = () => scheduleRaidAlerts();
+
+/* ================= raid alerts ================= */
+function raidPlan(day) {
+  // which zones rivals will take on a given day (same rule the game uses when you open the app)
+  const at = (day + 1) * DAY - 1, out = [];
+  for (const [id, ts] of Object.entries(S.own)) {
+    if (at - ts < 3 * DAY || S.zl[id]) continue;
+    const [q, r] = id.split(',').map(Number);
+    if (hash(q, r, day, 9) < 0.035) out.push(id);
+  }
+  return out;
+}
+const atRisk = () => Object.entries(S.own).filter(([id, ts]) => !S.zl[id] && Date.now() - ts > 2.5 * DAY).map(([id]) => id);
+async function scheduleRaidAlerts() {
+  if (!NOTIF) return;
+  await NOTIF.cancel({notifications: [{id: 300}, {id: 301}]}).catch(() => {});
+  if (!S.opts.raids) return;
+  const tom = raidPlan(dayNum() + 1), risk = atRisk(), crew = TEAMS[rivalCrews()[dayNum() % 2]].name, area = hereName();
+  const n = [];
+  if (tom.length) { const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(8, 5, 0, 0);
+    n.push({id: 300, title: `${crew} raided you`, body: `They took ${tom.length} of your zones${area !== 'Near you' ? ' in ' + area : ''} overnight. Take them back!`, schedule: {at: t}}); }
+  if (risk.length) { const t = new Date(); t.setHours(18, 40, 0, 0); if (t > new Date())
+    n.push({id: 301, title: 'Your zones are exposed', body: `${risk.length} zones haven't been visited in days. Walk through them or add a shield before rivals strike tonight.`, schedule: {at: t}}); }
+  if (n.length) NOTIF.schedule({notifications: n}).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { scheduleRaidAlerts(); pushWidget(); } });
+function raidHTML() {
+  const risk = atRisk();
+  if (!risk.length) return '';
+  return `<div class="raid"><span class="ri">${ic('shield')}</span><div class="grow"><b>${risk.length} zone${risk.length > 1 ? 's' : ''} at risk</b><small>Not visited in days. Walk through them or add a shield.</small></div><button class="btn small" id="raidShow">Show</button></div>`;
+}
+function showRisk() {
+  const ids = atRisk(); if (!ids.length) return;
+  show('map');
+  const pts = ids.flatMap(id => { const [q, r] = id.split(',').map(Number); return hexPoly(q, r); });
+  setTimeout(() => { follow = false; map.fitBounds(L.latLngBounds(pts).pad(.2)); }, 150);
+  toast('Zones at risk are your oldest ones. Pass through to defend them.');
+}
+
+/* ================= weekend crew war ================= */
+function warNow() {
+  const n = new Date(), dow = n.getDay(); // Sat=6, Sun=0
+  const sat = new Date(n); sat.setHours(0, 0, 0, 0); sat.setDate(sat.getDate() - ((dow + 1) % 7)); // most recent Saturday
+  const end = new Date(sat); end.setDate(end.getDate() + 2);
+  const live = n >= sat && n < end;
+  const nextSat = new Date(sat); if (!live) nextSat.setDate(nextSat.getDate() + 7);
+  return {id: dayKey(sat), live, start: live ? sat.getTime() : nextSat.getTime(), end: end.getTime(), satKey: dayKey(sat)};
+}
+function warScores(w) {
+  const town = hereName(); let ks = 0; for (const ch of town + w.id) ks = (ks * 31 + ch.charCodeAt(0)) % 99991;
+  const hrs = Math.max(0, Math.min(48, (Math.min(Date.now(), w.end) - w.start) / HR));
+  const sc = {};
+  Object.keys(TEAMS).forEach((k, i) => { sc[k] = Math.round((1.6 + 3.2 * hash(ks, i, 41)) * hrs); });
+  if (S.war.id === w.id) sc[S.team] += S.war.mine;
+  return sc;
+}
+function settleWar() {
+  // pay out last weekend's war once it is over
+  const n = new Date(), lastSat = new Date(n); lastSat.setHours(0, 0, 0, 0); lastSat.setDate(lastSat.getDate() - ((n.getDay() + 1) % 7));
+  const w = warNow();
+  if (S.war.id && !S.war.paid && Date.now() >= new Date(S.war.id + 'T00:00:00').getTime() + 2 * DAY) {
+    const wd = {id: S.war.id, start: new Date(S.war.id + 'T00:00:00').getTime(), end: new Date(S.war.id + 'T00:00:00').getTime() + 2 * DAY};
+    const sc = warScores(wd), win = Object.entries(sc).sort((a, b) => b[1] - a[1])[0][0];
+    S.war.paid = true; S.war.result = {win, sc};
+    if (win === S.team && S.war.mine > 0) { S.tokens += 200; S.stats.wars++; setTimeout(() => toast(`${TEAMS[win].name} won the weekend war! +200 tokens`), 1500); }
+    else if (S.war.mine > 0) setTimeout(() => toast(`${TEAMS[win].name} won the weekend war. Next one Saturday!`), 1500);
+    save();
+  }
+  return w;
+}
+function warCardHTML() {
+  const w = warNow();
+  if (!w.live) {
+    const r = S.war.result;
+    return `<div class="ey">${ic('swords')}Crew war</div><b>Starts in ${fmtLeft(w.start - Date.now())}</b><small class="note">Every weekend: your crew vs the others for ${esc(hereName() === 'Near you' ? 'your town' : hereName())}.</small>${r ? `<small class="note">Last winner: ${esc(TEAMS[r.win].name)}</small>` : ''}`;
+  }
+  const sc = warScores(w), mx = Math.max(1, ...Object.values(sc));
+  return `<div class="ey">${ic('swords')}Crew war · live</div><b>${fmtLeft(w.end - Date.now())} left</b><div class="bars">${Object.entries(TEAMS).map(([k, t]) => `<div class="wbar"><i style="width:${Math.max(6, sc[k] / mx * 100)}%;background:${t.col}"></i><span>${sc[k]}</span></div>`).join('')}</div>`;
+}
+function openWar() {
+  const w = warNow(), sc = warScores(w), mx = Math.max(1, ...Object.values(sc));
+  $('warBody').innerHTML = `<p class="note" style="margin-top:0">${w.live ? `Live now in <b>${esc(hereName())}</b>. Ends in ${fmtLeft(w.end - Date.now())}.` : `Next war starts in ${fmtLeft(w.start - Date.now())} (Saturday 12am to Sunday midnight).`}</p>
+    ${Object.entries(TEAMS).map(([k, t]) => `<div class="crew"><span class="ico" style="background:${t.col};color:#fff">${ic(t.icon)}</span><div class="grow"><b>${esc(t.name)}</b>${k === S.team ? ' <span class="note">· your crew</span>' : ''}<div class="bar"><i style="width:${w.live ? sc[k] / mx * 100 : 0}%;background:${t.col}"></i></div></div><b>${w.live ? sc[k] : '–'}</b></div>`).join('')}
+    <p class="note">Every zone you claim this weekend adds to your crew. You've added <b>${S.war.id === w.id ? S.war.mine : 0}</b>. If your crew wins and you played, you get <b>200 tokens</b>.</p>
+    <p class="fine">Rival crews are computer players until online play launches.</p>`;
+  openM('mWar');
+}
+
+/* ================= seasons ================= */
+const TIER = 1000;
+const seasonId = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const seasonNum = () => { const d = new Date(); return Math.max(1, (d.getFullYear() - 2026) * 12 + d.getMonth() - 10); }; // Dec 2026 = season 1
+const seasonName = () => new Date().toLocaleDateString(undefined, {month: 'long'});
+function seasonColor(k) { const h = Math.floor(hash(seasonNum(), k, 51) * 360); const c = (n, s, l) => { const a = s * Math.min(l, 1 - l), f = x => { const kk = (x + n / 30) % 12; return l - a * Math.max(-1, Math.min(kk - 3, 9 - kk, 1)); }; return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); }; return c(h, .75, .5); }
+function tierReward(t) {
+  if (t === 10) return {kind: 'trail', pro: false, col: seasonColor(1), name: `S${seasonNum()} Blaze`};
+  if (t === 20) return {kind: 'trail', pro: true, col: seasonColor(2), name: `S${seasonNum()} Royal`};
+  if (t === 30) return {kind: 'trail', pro: true, col: seasonColor(3), name: `S${seasonNum()} Legend`};
+  if (t % 5 === 0) return {kind: 'boost', pro: false};
+  return {kind: 'tokens', pro: false, n: 20 + t * 2};
+}
+function grantTier(t) {
+  if (S.season.got.includes(t)) return;
+  const r = tierReward(t);
+  if (r.pro && !S.pro) return; // Pro track: collected when they go Pro (see checkProTiers)
+  S.season.got.push(t);
+  if (r.kind === 'tokens') S.tokens += r.n;
+  if (r.kind === 'boost') S.boost.x2 = Math.max(Date.now(), S.boost.x2 || 0) + 30 * 6e4;
+  if (r.kind === 'trail') { if (!S.trails.includes(r.col)) S.trails.push(r.col); if (!S.seasonTrails.some(x => x[0] === r.col)) { S.seasonTrails.push([r.col, r.name]); TRAILS.push([r.col, r.name, 0]); } }
+  setTimeout(() => { toast(`Season tier ${t}! ${r.kind === 'tokens' ? '+' + r.n + ' tokens' : r.kind === 'boost' ? 'Free double points (30 min)' : r.name + ' trail unlocked'}`); buzz('HEAVY'); }, 1200);
+}
+function checkProTiers() { if (!S.pro || S.season.id !== seasonId()) return; const reached = Math.min(30, Math.floor(S.season.pts / TIER)); for (let t = 1; t <= reached; t++) grantTier(t); }
+function seasonCardHTML() {
+  if (S.season.id !== seasonId()) S.season = {id: seasonId(), pts: 0, got: []};
+  const tier = Math.min(30, Math.floor(S.season.pts / TIER)), into = S.season.pts % TIER;
+  const ends = new Date(); ends.setMonth(ends.getMonth() + 1, 1); ends.setHours(0, 0, 0, 0);
+  return `<div class="ey">${ic('calendar')}Season ${seasonNum()}</div><b>Tier ${tier}/30</b><div class="bar"><i style="width:${tier >= 30 ? 100 : into / TIER * 100}%"></i></div><small class="note">${tier >= 30 ? 'Maxed out!' : num(TIER - into) + ' pts to next'} · ends in ${fmtLeft(ends - Date.now())}</small>`;
+}
+function openSeason() {
+  const tier = Math.min(30, Math.floor(S.season.pts / TIER));
+  $('seTitle').firstChild.textContent = `Season ${seasonNum()} · ${seasonName()} `;
+  $('seBody').innerHTML = `<div class="sehead"><b>Tier ${tier} of 30</b><small>${num(S.season.pts)} season points. Every ${num(TIER)} points is a new tier. Resets on the 1st.</small><div class="bar"><i style="width:${tier / 30 * 100}%"></i></div></div>
+    ${S.pro ? '' : '<button class="btn ghost wide" id="seGoPro">👑 Pro unlocks the Royal and Legend trails</button>'}
+    ${Array.from({length: 30}, (_, i) => i + 1).map(t => { const r = tierReward(t), got = S.season.got.includes(t);
+      const label = r.kind === 'tokens' ? `${r.n} tokens` : r.kind === 'boost' ? 'Double points, 30 min' : `<span class="flag" style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${r.col};vertical-align:-2px"></span> ${esc(r.name)} trail`;
+      return `<div class="tier${got ? ' got' : ''}"><span class="tn">${got ? '✓' : t}</span><span class="rw">${label}<small>${num(t * TIER)} pts</small></span>${r.pro ? '<span class="lock">PRO</span>' : ''}</div>`; }).join('')}`;
+  const gp = $('seGoPro'); if (gp) gp.onclick = () => { $('mSeason').classList.remove('on'); openPro('season'); };
+  openM('mSeason');
+}
+
+/* ================= 1v1 challenges ================= */
+const CH_TYPES = {
+  zones: {name: 'Most zones', unit: 'zones', perDay: 22, mine: c => S.stats.zones - c.base},
+  dist: {name: 'Most distance', unit: S.units, perDay: 3200, mine: c => S.sessions.filter(s => s.t >= c.start).reduce((a, s) => a + s.m, 0) + (sess && sess.t0 >= c.start ? sess.m : 0)},
+  pts: {name: 'Most points', unit: 'pts', perDay: 450, mine: c => S.xp - c.base}
+};
+const CH_LEN = {today: 'Today', '3d': '3 days', weekend: 'Till Sunday'};
+function chEnd(len) {
+  const e = new Date();
+  if (len === 'today') { e.setHours(24, 0, 0, 0); }
+  else if (len === '3d') { e.setTime(Date.now() + 3 * DAY); }
+  else { const add = (7 - e.getDay()) % 7; e.setDate(e.getDate() + add + (e.getDay() === 0 ? 0 : 0)); e.setHours(24, 0, 0, 0); }
+  return e.getTime();
+}
+function oppScore(c, at = Date.now()) {
+  const T = CH_TYPES[c.type], days = (c.end - c.start) / DAY, f = Math.max(0, Math.min(1, (at - c.start) / (c.end - c.start)));
+  const final = T.perDay * Math.max(.4, days) * c.skill;
+  const wiggle = 1 + .15 * Math.sin(f * 9 + c.seed);
+  return Math.round(final * Math.pow(f, 0.9) * wiggle);
+}
+const fmtCh = (type, v) => type === 'dist' ? miOrKm(v).toFixed(2) + ' ' + S.units : num(v);
+function startChallenge(opp, type, len) {
+  if (S.ch.filter(c => !c.done).length >= 3) { toast('You can run 3 challenges at a time'); return; }
+  if (S.tokens < 50) { toast('You need 50 tokens to put up a stake'); return; }
+  S.tokens -= 50;
+  const c = {id: Date.now(), opp, type, len, start: Date.now(), end: chEnd(len), base: type === 'zones' ? S.stats.zones : type === 'pts' ? S.xp : 0, skill: .55 + .9 * Math.random(), seed: Math.random() * 6, done: false};
+  S.ch.unshift(c); S.ch = S.ch.slice(0, 20); save(); toast(`Challenge sent to ${opp.n}. 50 tokens staked`); buzz('MEDIUM'); openChal(); renderHome();
+}
+function settleChallenges() {
+  for (const c of S.ch) {
+    if (c.done || Date.now() < c.end) continue;
+    const me2 = CH_TYPES[c.type].mine(c), op = oppScore(c, c.end);
+    c.done = true; c.mineFinal = me2; c.oppFinal = op; c.won = me2 > op;
+    if (c.won) { S.tokens += 150; S.stats.wins++; setTimeout(() => toast(`You beat ${c.opp.n}! +150 tokens`), 1600); }
+    else { S.stats.losses++; setTimeout(() => toast(`${c.opp.n} won your challenge. Rematch?`), 1600); }
+  }
+  save();
+}
+function chalRow(c) {
+  const T = CH_TYPES[c.type], mine2 = c.done ? c.mineFinal : T.mine(c), op = c.done ? c.oppFinal : oppScore(c), mx = Math.max(1, mine2, op);
+  return `<div class="chrow">${avatar(c.opp.n, c.opp.t)}<div class="vs"><b>${flag(c.opp.cc)} ${esc(c.opp.n)} · ${T.name}</b><small>${c.done ? (c.won ? '🏆 You won +150' : 'They won') : fmtLeft(c.end - Date.now()) + ' left · ' + CH_LEN[c.len]}</small>
+    <div class="duel"><i style="width:${mine2 / mx * 60}%;background:#f2692a"></i><small>You ${fmtCh(c.type, mine2)}</small></div><div class="duel"><i style="width:${op / mx * 60}%;background:${TEAMS[c.opp.t].col}"></i><small>${esc(c.opp.n.split(' ')[0])} ${fmtCh(c.type, op)}</small></div></div></div>`;
+}
+function chalCardHTML() {
+  const act = S.ch.filter(c => !c.done);
+  return `<h3>Challenges <a id="chAll">${act.length ? 'See all' : 'Start one'}</a></h3>${act.length ? act.slice(0, 2).map(chalRow).join('') : `<p class="note" style="margin:0">Challenge a nearby player: most zones, distance or points. Stake 50 tokens, win 150.</p>`}`;
+}
+let chPick = {type: 'zones', len: 'weekend'};
+function openChal() {
+  const {pl} = leaderboard('area'), opps = pl.filter(p => !p.me).slice(0, 10);
+  const act = S.ch.filter(c => !c.done), past = S.ch.filter(c => c.done).slice(0, 5);
+  $('chBody').innerHTML = `${act.length ? '<h3 style="margin:4px 0">Running</h3>' + act.map(chalRow).join('') : ''}
+    <h3 style="margin:14px 0 6px">New challenge</h3>
+    <div class="seg box" id="chType">${Object.entries(CH_TYPES).map(([k, t]) => `<button data-k="${k}" class="${chPick.type === k ? 'on' : ''}">${t.name.replace('Most ', '')}</button>`).join('')}</div>
+    <div class="seg box" id="chLen" style="margin-top:8px">${Object.entries(CH_LEN).map(([k, t]) => `<button data-k="${k}" class="${chPick.len === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <p class="note">Pick who to take on. You both put up 50 tokens; the winner gets 150.</p>
+    <div class="list">${opps.map((p, i) => `<div class="item">${avatar(p.n, p.t)}<div class="grow"><b>${flagHTML(p.cc)}${esc(p.n)}</b><small>${esc(TEAMS[p.t].name)} · ${num(p.p)} pts this week</small></div><button class="btn small" data-o="${i}">Challenge</button></div>`).join('')}</div>
+    <button class="btn ghost wide" id="chInvite" style="margin-top:10px">${ic('share', 'width:16px;height:16px')}Invite a friend</button>
+    ${past.length ? '<h3 style="margin:14px 0 6px">Finished</h3>' + past.map(chalRow).join('') : ''}
+    <p class="fine">Record: ${S.stats.wins} wins, ${S.stats.losses} losses. Players here are computer players until online play launches; friend challenges arrive with it.</p>`;
+  $$('#chType button').forEach(b => b.onclick = () => { chPick.type = b.dataset.k; openChal(); });
+  $$('#chLen button').forEach(b => b.onclick = () => { chPick.len = b.dataset.k; openChal(); });
+  $('chBody').querySelectorAll('[data-o]').forEach(b => b.onclick = () => startChallenge(opps[+b.dataset.o], chPick.type, chPick.len));
+  $('chInvite').onclick = inviteFriend;
+  openM('mChal');
+}
+async function inviteFriend() {
+  const code = (S.name || 'KING').replace(/[^a-z]/gi, '').slice(0, 5).toUpperCase() + Math.floor(1000 + hash(S.xp % 97, 3, 7) * 8999);
+  const text = `Join my crew on Street Kings! Walk, run or cycle to claim your streets. My friend code: ${code}`;
+  if (NATIVE && P.Share) { P.Share.share({title: 'Street Kings', text}).catch(() => {}); return; }
+  try { await navigator.clipboard.writeText(text); toast('Invite copied. Friends join when online play launches'); } catch (e) { toast('Your friend code: ' + code); }
+}
+
+/* ================= route of the day along real streets ================= */
+let routeBusy = '';
+X.fetchRoute = async (rt, pts) => {
+  if (routeBusy === rt.key) return; routeBusy = rt.key;
+  const loop = pts.concat([pts[0]]).map(p => p.lng.toFixed(6) + ',' + p.lat.toFixed(6)).join(';');
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000);
+    const r = await fetch(API.router + loop + '?overview=full&geometries=geojson', {signal: ctl.signal});
+    const d = await r.json();
+    if (!d.routes || !d.routes[0]) throw 0;
+    const line = d.routes[0].geometry.coordinates.map(c => [+c[1].toFixed(6), +c[0].toFixed(6)]);
+    const wps = d.waypoints.slice(0, pts.length).map(w => [w.location[1], w.location[0]]);
+    const len = d.routes[0].distance;
+    if (len > 6000 || line.length < 3) throw 0; // something odd: keep straight lines
+    S.rtGeo = {key: rt.key, line, wps, len}; rtCache = null; save(); drawRoute(); if (cur === 'home') renderHome();
+  } catch (e) { /* no internet or router busy: straight lines stay */ }
+};
+
+/* ================= photo calories ================= */
+const photoWeek = () => weekKey();
+function photosLeft() { if (S.pro) return Infinity; if (S.photo.wk !== photoWeek()) S.photo = {wk: photoWeek(), n: 0}; return Math.max(0, 3 - S.photo.n); }
+$('fPhoto').onclick = () => {
+  if (photosLeft() <= 0) { $('mFood').classList.remove('on'); openPro('photo'); return; }
+  $('fPhotoIn').value = ''; $('fPhotoIn').click();
+};
+$('fPhotoIn').onchange = async () => {
+  const f = $('fPhotoIn').files[0]; if (!f) return;
+  const url = await shrink(f, 768);
+  $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>Reading your plate…</b><small class="note">This takes a few seconds.</small></div>`;
+  let res = null;
+  try {
+    if (API.foodPhoto) {
+      const r = await fetch(API.foodPhoto, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({image: url.split(',')[1]})});
+      res = await r.json();
+    } else if (S.opts.test) {
+      await new Promise(r => setTimeout(r, 900));
+      res = {items: [{name: 'Chicken biryani', serving: '1 plate', kcal: 500}, {name: 'Raita', serving: '1/2 cup', kcal: 50}, {name: 'Papad', serving: '1 piece', kcal: 55}], demo: true};
+    }
+  } catch (e) { res = null; }
+  if (!res || !res.items) {
+    $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>Photo calories aren't live yet</b><small class="note">They switch on when the Street Kings server goes live. For now, search or type the food.</small></div>`;
+    return;
+  }
+  if (!res.items.length) { $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>No food found in that photo</b><small class="note">Try again closer, or search instead.</small></div>`; return; }
+  if (!S.pro) { S.photo.n++; save(); }
+  const tot = res.items.reduce((a, i) => a + i.kcal, 0);
+  $('fPick').innerHTML = `<div class="photores"><img src="${url}" alt=""><b>About ${num(tot)} kcal${res.demo ? ' (test example)' : ''}</b>${res.items.map(i => `<div class="it"><span>${esc(i.name)} <small class="note">${esc(i.serving)}</small></span><b>${num(i.kcal)}</b></div>`).join('')}
+    <div class="row" style="display:flex;gap:8px;margin-top:8px"><button class="btn small" id="phAdd">Add all</button><small class="note" style="align-self:center">${S.pro ? 'Estimate. Tap a food below to adjust.' : photosLeft() + ' free photos left this week'}</small></div></div>`;
+  $('phAdd').onclick = () => { res.items.forEach(i => addFood(i.name, i.kcal, fMeal)); $('mFood').classList.remove('on'); toast(`Added ${res.items.length} foods · ${num(tot)} kcal`); };
+};
+function shrink(file, max) {
+  return new Promise(res => { const img = new Image(); img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', .8)); URL.revokeObjectURL(img.src); }; img.src = URL.createObjectURL(file); });
+}
+
+/* ================= Street Kings Pro ================= */
+let proPlans = [{id: 'com.clinkgame.streetkings.pro.yearly', price: '$29.99', per: 'year', trial: '1 week'}, {id: 'com.clinkgame.streetkings.pro.monthly', price: '$3.99', per: 'month', trial: ''}], proSel = 0;
+async function loadPro() {
+  if (!(NATIVE && P.SKNative && P.SKNative.proStatus)) return;
+  try { const st = await P.SKNative.proStatus(); setPro(!!st.pro, true); } catch (e) {}
+  try { const r = await P.SKNative.proProducts(); if (r.products && r.products.length) proPlans = proPlans.map(pl => { const p = r.products.find(x => x.id === pl.id); return p ? {...pl, price: p.price, trial: p.trial || pl.trial} : pl; }); } catch (e) {}
+}
+function setPro(on, quiet) {
+  const was = !!S.pro; S.pro = !!on; save();
+  if (S.pro && !was) { checkProTiers(); if (!quiet) { toast('Welcome to Street Kings Pro 👑'); buzz('HEAVY'); } }
+  if (cur === 'home') renderHome();
+}
+function openPro(from) {
+  const perks = [['camera', 'Photo calories', 'Snap your plate, get the calories. Unlimited (free: 3 a week).'], ['sparkle', 'Every trail colour', 'All shop trails free, plus the Pro season trails.'], ['bolt', 'Free boost every day', 'Double points for 30 minutes, once a day.'], ['crown', 'Pro crown', 'A crown next to your name on every leaderboard.']];
+  $('proBody').innerHTML = S.pro ? `<p class="note" style="margin-top:0">You're Pro. Thanks for backing Street Kings!</p>${perks.map(([i, b, s2]) => `<div class="perk"><span class="pi">${ic(i)}</span><div><b>${b}</b><small>${s2}</small></div></div>`).join('')}<button class="btn ghost wide" id="proManage" style="margin-top:10px">Manage subscription</button>`
+    : `<p class="note" style="margin-top:0">Everything you use today stays free. No ads, ever. Pro adds:</p>
+    ${perks.map(([i, b, s2]) => `<div class="perk"><span class="pi">${ic(i)}</span><div><b>${b}</b><small>${s2}</small></div></div>`).join('')}
+    ${proPlans.map((p, i) => `<div class="plan${i === proSel ? ' on' : ''}" data-p="${i}"><div><b>${p.per === 'year' ? 'Yearly' : 'Monthly'} ${p.per === 'year' ? '<span class="tag">SAVE 37%</span>' : ''}</b><small>${p.trial ? p.trial + ' free, then ' : ''}${p.price} a ${p.per}</small></div><span class="pr">${p.price}</span></div>`).join('')}
+    <button class="btn wide" id="proBuy" style="margin-top:14px">${proPlans[proSel].trial ? 'Start free week' : 'Go Pro'}</button>
+    <button class="btn ghost wide" id="proRestore" style="margin-top:8px">Restore purchases</button>
+    ${S.opts.test ? '<button class="btn ghost wide" id="proTest" style="margin-top:8px">Turn on Pro (test mode)</button>' : ''}
+    <p class="fine">Billed through your Apple ID. Renews automatically unless you cancel at least 24 hours before the end of the period; cancel anytime in Settings › Apple ID › Subscriptions. Bought Pro on another phone? Tap Restore purchases.</p>`;
+  $('proBody').querySelectorAll('[data-p]').forEach(el => el.onclick = () => { proSel = +el.dataset.p; openPro(from); });
+  const b = $('proBuy'); if (b) b.onclick = buyPro;
+  const r = $('proRestore'); if (r) r.onclick = restorePro;
+  const t = $('proTest'); if (t) t.onclick = () => { setPro(true); $('mPro').classList.remove('on'); };
+  const m = $('proManage'); if (m) m.onclick = () => { if (NATIVE) window.open('https://apps.apple.com/account/subscriptions', '_blank'); else toast('Manage it in Settings › Apple ID › Subscriptions'); };
+  openM('mPro');
+}
+async function buyPro() {
+  if (!(NATIVE && P.SKNative && P.SKNative.proBuy)) { toast('Buying works in the iPhone app'); return; }
+  $('proBuy').textContent = 'Opening App Store…';
+  try { const r = await P.SKNative.proBuy({id: proPlans[proSel].id}); if (r.pro) { setPro(true); $('mPro').classList.remove('on'); } else if (r.pending) toast('Waiting for approval (Ask to Buy)'); }
+  catch (e) { if (!String(e && e.message || e).includes('cancel')) toast('Purchase didn’t go through. You weren’t charged.'); }
+  if ($('proBuy')) $('proBuy').textContent = proPlans[proSel].trial ? 'Start free week' : 'Go Pro';
+}
+async function restorePro() {
+  if (!(NATIVE && P.SKNative && P.SKNative.proRestore)) { toast('Restore works in the iPhone app'); return; }
+  try { const r = await P.SKNative.proRestore(); if (r.pro) { setPro(true); $('mPro').classList.remove('on'); } else toast('No Pro purchase found on this Apple ID'); } catch (e) { toast('Couldn’t reach the App Store. Try again.'); }
+}
+function proCardHTML() {
+  if (S.pro) {
+    const today2 = dayNum(), used = S.proBoost === today2;
+    return used ? '' : `<div class="procard" id="proBoostBtn">${ic('bolt')}<div class="grow"><b>Your free Pro boost</b><small>Double points for 30 minutes. Tap to use it now.</small></div></div>`;
+  }
+  return `<div class="procard" id="proOpen">${ic('crown')}<div class="grow"><b>Street Kings Pro</b><small>Photo calories, all trails, a free boost daily.${proPlans[0].trial ? ' First week free.' : ''}</small></div></div>`;
+}
+
+/* ================= Home Screen widget ================= */
+function pushWidget() {
+  if (!(NATIVE && P.SKNative && P.SKNative.widgetSave)) return;
+  const rt = routeToday(), lb = leaderboard('area');
+  const d = {streak: streakNow(), zones: Object.keys(S.own).length, tokens: Math.round(S.tokens), water: sum(today().water), waterGoal: S.goals.water, route: rt.done.length, routeAll: rt.pts.length, rank: lb.rank || 0, area: S.area ? S.area.city || '' : '', crew: TEAMS[S.team].col, raid: atRisk().length};
+  P.SKNative.widgetSave({json: JSON.stringify(d)}).catch(() => {});
+}
+
+/* ================= backup (keeps your data safe when you change phones) ================= */
+$('bBackup').onclick = async () => {
+  const txt = JSON.stringify({app: 'street-kings', v: 1, at: new Date().toISOString(), data: S});
+  const name = 'street-kings-backup-' + dayKey() + '.json';
+  if (NATIVE && P.Filesystem && P.Share) {
+    try { const f = await P.Filesystem.writeFile({path: name, data: btoa(unescape(encodeURIComponent(txt))), directory: 'CACHE'}); await P.Share.share({title: 'Street Kings backup', files: [f.uri]}); return; } catch (e) { if (String(e && e.message || e).toLowerCase().includes('cancel')) return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], {type: 'application/json'})); a.download = name; a.click(); toast('Backup saved');
+};
+$('bRestore').onclick = () => { $('restoreIn').value = ''; $('restoreIn').click(); };
+$('restoreIn').onchange = async () => {
+  const f = $('restoreIn').files[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.app !== 'street-kings' || !j.data || !j.data.own) throw 0;
+    if (!confirm(`Restore the backup from ${new Date(j.at).toLocaleDateString()}? This replaces what's on this phone.`)) return;
+    Object.keys(S).forEach(k => delete S[k]); Object.assign(S, j.data); save(); setTimeout(() => location.reload(), 400);
+  } catch (e) { toast('That file isn’t a Street Kings backup'); }
+};
+
+/* ================= home + settings ================= */
+X.home = () => {
+  settleChallenges(); settleWar();
+  $('raidBox').innerHTML = raidHTML(); if ($('raidShow')) $('raidShow').onclick = showRisk;
+  $('warCard').innerHTML = warCardHTML(); $('warCard').onclick = openWar;
+  $('seasonCard').innerHTML = seasonCardHTML(); $('seasonCard').onclick = openSeason;
+  $('chalCard').innerHTML = chalCardHTML(); $('chAll').onclick = openChal;
+  $('proCard').innerHTML = proCardHTML();
+  if ($('proOpen')) $('proOpen').onclick = () => openPro('home');
+  if ($('proBoostBtn')) $('proBoostBtn').onclick = () => { S.proBoost = dayNum(); S.boost.x2 = Math.max(Date.now(), S.boost.x2 || 0) + 30 * 6e4; save(); toast('Double points on for 30 minutes'); buzz('HEAVY'); hud(); renderHome(); };
+  const rc = document.querySelector('#routeCard .routecard b');
+  if (rc && !document.getElementById('rtStreets')) rc.insertAdjacentHTML('afterend', `<small class="note" id="rtStreets" style="display:block">${routeToday().line ? '🛣️ Follows real streets' : 'Straight lines (street route needs internet)'}</small>`);
+  pushWidget();
+};
+X.settings = () => {
+  $('sRaid').checked = !!S.opts.raids;
+  $('proNote').textContent = S.pro ? 'You’re Pro 👑' : 'Photo calories, all trails, daily boost';
+  $('bPro').textContent = S.pro ? 'Manage' : 'See Pro';
+};
+$('sRaid').onchange = async () => {
+  S.opts.raids = $('sRaid').checked; save();
+  if (S.opts.raids && NOTIF) { const p = await NOTIF.requestPermissions().catch(() => ({})); if (p.display !== 'granted') { S.opts.raids = false; $('sRaid').checked = false; save(); toast('Notifications are off in Settings'); return; } }
+  if (!NOTIF && S.opts.raids) toast('Raid alerts work in the iPhone app');
+  scheduleRaidAlerts();
+};
+$('bPro').onclick = () => { $('mSet').classList.remove('on'); openPro('settings'); };
+
+// badges for the new modes
+const _badges = badgeList;
+badgeList = function () { return _badges().concat([['swords', 'War winner', S.stats.wars >= 1], ['trophy', 'Duelist', S.stats.wins >= 3], ['calendar', 'Season tier 10', (S.season.got || []).includes(10)], ['crown', 'Pro', !!S.pro]]); };
+
+X.boot = () => loadPro().then(() => { if (cur === 'home') renderHome(); });
+window.__sk.X = X; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
+
 async function boot() {
   let st = null;
   if (PREFS) { try { const r = await PREFS.get({key: KEY}); if (r && r.value) { const j = JSON.parse(r.value); if (j && j.v === 1) st = j; } } catch (e) {} }
   st = st || loadLocal();
   if (st) S = Object.assign(fresh(), st, {goals: Object.assign(fresh().goals, st.goals), opts: Object.assign(fresh().opts, st.opts), streak: Object.assign(fresh().streak, st.streak || {}), boost: Object.assign(fresh().boost, st.boost || {})});
+  X.init();
   for (const k of Object.keys(S.collected)) if (dayNum() - dayNum(new Date(k + 'T12:00')) > 3) delete S.collected[k];
   if (S.lastPos) map.setView(S.lastPos, 16);
   hud();
