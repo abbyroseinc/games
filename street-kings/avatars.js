@@ -13,11 +13,15 @@
     tee: ['Crew tee', 'top', 'free'], hoodie: ['Hoodie', 'top', 'free'], jersey: ['Jersey', 'top', 'tokens', 250], track: ['Track jacket', 'top', 'tokens', 500],
     vest: ['Hi-vis vest', 'top', 'tokens', 200], cape: ['Hero cape', 'top', 'pro'], armor: ['Knight armour', 'top', 'pack:legends'], suit: ['Sharp suit', 'top', 'pack:city'],
     nox: ['None', 'x', 'free'], shades: ['Sunglasses', 'x', 'free'], phones: ['Headphones', 'x', 'tokens', 200], medal: ['Gold medal', 'x', 'season', 20],
-    bottle: ['Water bottle', 'x', 'tokens', 120], wings: ['Wings', 'x', 'pack:legends'], scarf: ['Scarf', 'x', 'pack:city']
+    bottle: ['Water bottle', 'x', 'tokens', 120], wings: ['Wings', 'x', 'pack:legends'], scarf: ['Scarf', 'x', 'pack:city'],
+    classic: ['Classic', 'tr', 'free'], steps: ['Footsteps', 'tr', 'free'], neon: ['Neon glow', 'tr', 'tokens', 300], flow: ['Comet flow', 'tr', 'season', 15],
+    rainbow: ['Rainbow', 'tr', 'pro'], fire: ['Fire trail', 'tr', 'pack:legends'], chain: ['Gold chain', 'tr', 'pack:city'],
+    plain: ['Classic', 'zs', 'free'], glow: ['Glow', 'zs', 'tokens', 400], pulse: ['Pulse', 'zs', 'season', 25], gold: ['Gold edge', 'zs', 'pro'],
+    lava: ['Lava', 'zs', 'pack:legends'], marble: ['Marble', 'zs', 'pack:city']
   };
   const PACKS = {
-    legends: {name: 'Legends pack', price: '$2.99', id: 'com.clinkgame.streetkings.pack.legends', items: ['flame', 'viking', 'armor', 'wings']},
-    city: {name: 'City style pack', price: '$1.99', id: 'com.clinkgame.streetkings.pack.city', items: ['tophat', 'chef', 'suit', 'scarf']}
+    legends: {name: 'Legends pack', price: '$2.99', id: 'com.clinkgame.streetkings.pack.legends', items: ['flame', 'viking', 'armor', 'wings', 'fire', 'lava']},
+    city: {name: 'City style pack', price: '$1.99', id: 'com.clinkgame.streetkings.pack.city', items: ['tophat', 'chef', 'suit', 'scarf', 'chain', 'marble']}
   };
   const hsh = (str) => { let h = 2166136261; for (const ch of String(str)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
   function forName(name) { // stable avatar for a computer player from its name

@@ -134,7 +134,7 @@ async function takeZone(q, r, p, opt = {}) {
   if (cur && cur.o === p.id) { cur.ts = Date.now(); await db.put(cur); return 'refresh'; }
   if (cur && !cur.b && p.bot && !opt.force) return 'owned'; // computer players never take a real player's zone directly: they attack it first
   if (cur && !cur.b && cur.o !== p.id) { await db.put({pk: 'LOST#' + cur.o, sk: sk.slice(2) + '#' + Date.now(), h: q + ',' + r, by: p.name, byBot: !!p.bot, c: p.crew, t: Date.now()}); }
-  await db.put({pk: 'T#' + tile, sk, h: q + ',' + r, o: p.id, n: p.name, c: p.crew, b: !!p.bot, cc: p.cc, ts: Date.now(), lv: cur && cur.o === p.id ? cur.lv : 0});
+  await db.put({pk: 'T#' + tile, sk, h: q + ',' + r, o: p.id, n: p.name, c: p.crew, b: !!p.bot, cc: p.cc, zs: p.zs, ts: Date.now(), lv: cur && cur.o === p.id ? cur.lv : 0});
   return cur ? 'stolen' : 'claimed';
 }
 // every 30 minutes: computer players who are "out" walk a short loop, claim zones, attack real players' old zones, and settle attacks
@@ -236,7 +236,7 @@ async function sync(p, b) {
     for (const d of (b.defend || []).slice(0, 20)) { const h = parseHex(d); if (!h) continue; const z = await db.get('T#' + tileOf(...h), 'H#' + d); if (z && z.o === p.id && z.a && dist(hexCenter(...h), {lat, lng}) < 400) { delete z.a; z.ts = now; await db.put(z); await db.del('ATTACKS', d); } }
   }
   if (Number.isFinite(+b.weekPts)) p.pts = Math.max(p.week === weekId() ? p.pts : 0, Math.min(+b.weekPts, (p.week === weekId() ? p.pts : 0) + 5000)); // points can only go up, and not absurdly fast
-  if (b.name) p.name = clean(b.name, 24) || p.name; if (b.crew) p.crew = okCrew(b.crew); if (b.cc) p.cc = okCC(b.cc); p.pro = !!b.pro; if (b.av && /^[\w.]{5,60}$/.test(b.av)) p.av = b.av;
+  if (b.name) p.name = clean(b.name, 24) || p.name; if (b.crew) p.crew = okCrew(b.crew); if (b.cc) p.cc = okCC(b.cc); p.pro = !!b.pro; if (b.av && /^[\w.]{5,60}$/.test(b.av)) p.av = b.av; if (b.zs && /^[a-z]{2,12}$/.test(b.zs)) p.zs = b.zs;
   await savePlayer(p);
   for (const l of await db.query('LOST#' + p.id)) { out.lost.push({h: l.h, by: l.by, bot: l.byBot, c: l.c, t: l.t}); await db.del(l.pk, l.sk); }
   if (p.tile) for (const t of tilesAround(p.tile, 2)) for (const z of await db.query('T#' + t, 'H#')) if (z.o === p.id && z.a) out.attacks.push({h: z.h, by: z.a.n, c: z.a.c, end: z.a.end});
@@ -244,7 +244,7 @@ async function sync(p, b) {
 }
 async function zones(qs) {
   const tiles = String(qs.tiles || '').split(',').filter(t => /^-?\d+_-?\d+$/.test(t)).slice(0, 30), out = [];
-  for (const t of tiles) for (const z of await db.query('T#' + t, 'H#')) out.push({h: z.h, o: z.o, n: z.n, c: z.c, b: z.b, ts: z.ts, lv: z.lv || 0, a: z.a ? {n: z.a.n, c: z.a.c, end: z.a.end} : undefined});
+  for (const t of tiles) for (const z of await db.query('T#' + t, 'H#')) out.push({h: z.h, o: z.o, n: z.n, c: z.c, b: z.b, ts: z.ts, lv: z.lv || 0, zs: z.zs, a: z.a ? {n: z.a.n, c: z.a.c, end: z.a.end} : undefined});
   return json(200, {zones: out});
 }
 async function leaderboard(p, qs) {

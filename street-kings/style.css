@@ -557,3 +557,21 @@ textarea{width:100%;border:0;background:var(--card2);border-radius:14px;padding:
 .packcard .pkav{display:flex}.packcard .pkav div{width:52px;height:52px;margin-right:-12px}
 .packcard .grow{margin-left:14px}
 .packcard .grow>b{display:block}.packcard .grow>small{display:block;margin-top:2px}
+/* v14 trail + zone skins (CSS beats Leaflet's stroke attributes) */
+.tr-neon{filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 6px #39ff88);stroke:#39ff88}
+.tr-flow{stroke-dasharray:14 9;animation:trflow 1s linear infinite}
+@keyframes trflow{to{stroke-dashoffset:-23}}
+.tr-rainbow{animation:trhue 4s linear infinite}
+@keyframes trhue{0%{stroke:#ff3b3b}17%{stroke:#ff9f1c}33%{stroke:#ffe14d}50%{stroke:#3ddc84}67%{stroke:#2f9bff}83%{stroke:#9b5cff}100%{stroke:#ff3b3b}}
+.tr-fire{animation:trfire .7s ease-in-out infinite alternate;filter:drop-shadow(0 0 4px #ff6a00)}
+@keyframes trfire{from{stroke:#ff3d00}to{stroke:#ffc400}}
+.tr-chain{stroke:#d4a017;stroke-dasharray:8 4;filter:drop-shadow(0 1px 0 #7a5a00)}
+.zs-glow{filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 7px rgba(255,255,255,.9)) saturate(1.4) brightness(1.08)}
+.zs-pulse{animation:zspulse 1.8s ease-in-out infinite}
+@keyframes zspulse{50%{fill-opacity:.75}}
+.zs-gold{stroke:#e2b007;stroke-width:3.5px}
+.zs-lava{animation:zslava 2.4s ease-in-out infinite alternate;stroke:#ffb300}
+@keyframes zslava{from{fill:#ff3d00}to{fill:#ff9100}}
+.zs-marble{fill:#f4f1ea;fill-opacity:.8;stroke:#9aa0a6;stroke-dasharray:5 3}
+.fxprev svg{width:100%;height:100%}
+@media (prefers-reduced-motion:reduce){.tr-flow,.tr-rainbow,.tr-fire,.zs-pulse,.zs-lava{animation:none}}

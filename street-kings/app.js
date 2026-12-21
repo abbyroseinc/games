@@ -218,7 +218,7 @@ function drawOwn(id) {
   if (ownShapes[id]) return;
   const [q, r] = id.split(',').map(Number), col = TEAMS[S.team].col;
   const lv = S.zl[id] || 0;
-  ownShapes[id] = L.polygon(hexPoly(q, r), {renderer: svgR, color: lv ? '#1b1b1f' : col, weight: lv ? 1.5 + lv : 2, fillColor: col, fillOpacity: .42 + lv * .1, interactive: false}).addTo(ownLayer);
+  ownShapes[id] = L.polygon(hexPoly(q, r), {renderer: svgR, color: lv ? '#1b1b1f' : col, weight: lv ? 1.5 + lv : 2, fillColor: col, fillOpacity: .42 + lv * .1, interactive: false, className: 'zs-' + ((S.av && S.av.zs) || 'plain')}).addTo(ownLayer);
   if (lv >= 2) L.marker(hexCenter(q, r), {icon: L.divIcon({className: '', html: `<div class="castle-ico">${ic(lv === 3 ? 'castle' : 'shield')}</div>`, iconSize: [22, 22], iconAnchor: [11, 11]}), interactive: false}).addTo(castleLayer);
 }
 function redrawAllOwn() { ownLayer.clearLayers(); castleLayer.clearLayers(); for (const k in ownShapes) delete ownShapes[k]; Object.keys(S.own).forEach(drawOwn); }
@@ -235,7 +235,8 @@ function drawRivals() {
       const t = rivalOf(q, r); if (!t) continue;
       viewCounts[t]++;
       const mate = t === S.team, col = TEAMS[t].col;
-      L.polygon(hexPoly(q, r), {renderer, color: col, weight: mate ? 1 : 1.4, dashArray: mate ? '3 4' : null, fillColor: col, fillOpacity: mate ? .08 : .2, interactive: false}).addTo(rivLayer);
+      const zz = SV.on && SV.zones[q + ',' + r], zst = zz && /^[a-z]{2,12}$/.test(zz.zs || '') && zz.zs !== 'plain' ? ' zs-' + zz.zs : '';
+      L.polygon(hexPoly(q, r), {renderer: zst ? svgR : renderer, color: col, weight: mate ? 1 : 1.4, dashArray: mate ? '3 4' : null, fillColor: col, fillOpacity: mate ? .08 : .2, interactive: false, className: 'riv' + zst}).addTo(rivLayer);
     }
   }
 }
@@ -375,7 +376,7 @@ function onPos(lat, lng, speed, acc, time, alt, vacc, simulated) {
     const addPt = !lastR || map.distance(L.latLng(lastR[0], lastR[1]), ll) >= 6;
     if (addPt) sess.route.push([+lat.toFixed(6), +lng.toFixed(6)]);
     if (alt != null && vacc > 0 && vacc < 20) { if (sess.lastAlt == null) sess.lastAlt = alt; else if (Math.abs(alt - sess.lastAlt) > 3) { if (alt > sess.lastAlt) sess.elev += alt - sess.lastAlt; sess.lastAlt = alt; } }
-    if (trail) { if (addPt) trail.addLatLng(ll); } else trail = L.polyline([ll], {renderer: svgR, color: S.trail, weight: 5, opacity: .9, lineCap: 'round', lineJoin: 'round'}).addTo(map);
+    if (trail) { if (addPt) trail.addLatLng(ll); } else trail = L.polyline([ll], {renderer: svgR, color: S.trail, weight: 5, opacity: .9, lineCap: 'round', lineJoin: 'round', className: trClass()}).addTo(map);
     const tooFast = med > 45; // over ~100 mph: not counted
     if (tooFast && !sess.fastWarned) { sess.fastWarned = true; toast('Too fast to count. Zones pause above 100 mph.'); }
     if (mode !== 'Idle' && !tooFast) {
@@ -1313,7 +1314,7 @@ const API = {
 
 // defaults for new saved fields (run after the saved game loads)
 X.init = () => {
-  S.av ||= AV.random(); S.owned ||= []; S.packs ||= [];
+  S.av ||= AV.random(); S.av.tr ||= 'classic'; S.av.zs ||= 'plain'; S.owned ||= []; S.packs ||= [];
   S.ch ||= []; S.war ||= {}; S.season ||= {}; S.seasonTrails ||= []; S.stats ||= {zones: 0, wins: 0, losses: 0, wars: 0};
   S.photo ||= {wk: '', n: 0}; S.proBoost ||= 0;
   if (S.opts.raids == null) S.opts.raids = true;
@@ -2198,7 +2199,7 @@ async function serverSync(force) {
   syncBusy = true; lastSync = Date.now();
   const claims = (S.claimQ || []).slice(0, 80), defend = Object.entries(S.attacks || {}).filter(([, a]) => a.server && a.def && !a.sent).map(([h]) => h);
   try {
-    const r = await api('/v1/sync', {lat: p.lat, lng: p.lng, claims, defend, weekPts: S.week.pts, name: S.name, crew: S.team, cc: myNat(), areaCC: hereCC(), pro: !!S.pro, av: avEnc(S.av)});
+    const r = await api('/v1/sync', {lat: p.lat, lng: p.lng, claims, defend, weekPts: S.week.pts, name: S.name, crew: S.team, cc: myNat(), areaCC: hereCC(), pro: !!S.pro, av: avEnc(S.av), zs: S.av.zs});
     S.claimQ = (S.claimQ || []).slice(claims.length);
     defend.forEach(h => { if (S.attacks[h]) S.attacks[h].sent = true; });
     SV.on = true; startAppleMaps();
@@ -2323,6 +2324,11 @@ function priceTag(id) {
   if (k.startsWith('pack:')) return `<span class="tag pack">${AV.PACKS[k.slice(5)].price}</span>`;
   return '';
 }
+function fxPreview(cat, id) {
+  const col = cat === 'tr' ? S.trail : TEAMS[S.team].col;
+  if (cat === 'tr') return `<svg viewBox="0 0 80 60"><path class="tr-${id}" d="M8 46 C 24 10, 40 54, 56 22 S 74 14, 74 14" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" ${id === 'steps' ? 'stroke-dasharray="1 11"' : ''}/></svg>`;
+  return `<svg viewBox="0 0 80 60"><polygon class="zs-${id}" points="40,6 66,20 66,42 40,56 14,42 14,20" fill="${col}" fill-opacity=".5" stroke="${col}" stroke-width="2"/></svg>`;
+}
 function renderWardrobe() {
   const crew = TEAMS[S.team].col;
   $('wPreview').innerHTML = AV.svg(wDraft, crew, {bg: false, full: true});
@@ -2333,8 +2339,10 @@ function renderWardrobe() {
     html += AV.HAIR.map(hs => `<div class="witem${wDraft.h === hs ? ' on' : ''}" data-k="h" data-v="${hs}"><div class="wi">${AV.svg({...wDraft, h: hs, hat: 'none'}, crew, {bg: false})}</div><small>${hs[0].toUpperCase() + hs.slice(1)}</small></div>`).join('');
     html += AV.HAIRC.map((c, i) => `<div class="witem${wDraft.c === i ? ' on' : ''}" data-k="c" data-v="${i}"><div class="swatch" style="background:${c}"></div><small>Hair ${i + 1}</small></div>`).join('');
   } else if (wCat === 'packs') {
-    html += Object.entries(AV.PACKS).map(([k, p]) => `<div class="packcard"><div class="pkav">${p.items.slice(0, 3).map(id => `<div>${AV.svg({...wDraft, [AV.ITEMS[id][1]]: id}, crew)}</div>`).join('')}</div><div class="grow"><b>${esc(p.name)}</b><small class="note">${p.items.map(id => AV.ITEMS[id][0]).join(', ')}</small></div>${(S.packs || []).includes(k) ? '<b class="note">Owned</b>' : `<button class="btn small" data-pack="${k}">${p.price}</button>`}</div>`).join('');
+    html += Object.entries(AV.PACKS).map(([k, p]) => `<div class="packcard"><div class="pkav">${p.items.filter(id => ['hat', 'top', 'x'].includes(AV.ITEMS[id][1])).slice(0, 3).map(id => `<div>${AV.svg({...wDraft, [AV.ITEMS[id][1]]: id}, crew)}</div>`).join('')}</div><div class="grow"><b>${esc(p.name)}</b><small class="note">${p.items.map(id => AV.ITEMS[id][0]).join(', ')}</small></div>${(S.packs || []).includes(k) ? '<b class="note">Owned</b>' : `<button class="btn small" data-pack="${k}">${p.price}</button>`}</div>`).join('');
     html += `<div class="packcard" style="background:var(--card2)"><div class="grow" style="margin-left:0"><b>Skins are for looks only</b><small class="note">They never give extra points. Bought something on another phone? Restore below.</small></div><button class="btn ghost small" id="wRestore">Restore</button></div>`;
+  } else if (wCat === 'tr' || wCat === 'zs') {
+    html += Object.entries(AV.ITEMS).filter(([, it]) => it[1] === wCat).map(([id, it]) => `<div class="witem${wDraft[wCat] === id ? ' on' : ''}${owns(id) ? '' : ' locked'}" data-k="${wCat}" data-v="${id}"><div class="wi fxprev">${fxPreview(wCat, id)}</div><small>${esc(it[0])}</small>${priceTag(id)}</div>`).join('');
   } else {
     html += Object.entries(AV.ITEMS).filter(([, it]) => it[1] === wCat).map(([id, it]) => `<div class="witem${wDraft[wCat] === id ? ' on' : ''}${owns(id) ? '' : ' locked'}" data-k="${wCat}" data-v="${id}"><div class="wi">${AV.svg({...wDraft, [wCat]: id}, crew, {bg: false})}</div><small>${esc(it[0])}</small>${priceTag(id)}</div>`).join('');
   }
@@ -2343,16 +2351,16 @@ function renderWardrobe() {
   $('wGrid').querySelectorAll('[data-pack]').forEach(b => b.onclick = () => buyPack(b.dataset.pack));
   if ($('wRestore')) $('wRestore').onclick = restorePacks;
   // save button says what it costs
-  const locked = ['hat', 'top', 'x'].map(k => wDraft[k]).filter(id => !owns(id));
+  const locked = ['hat', 'top', 'x', 'tr', 'zs'].map(k => wDraft[k]).filter(id => !owns(id));
   const cost = locked.reduce((a, id) => a + (AV.ITEMS[id][2] === 'tokens' ? AV.ITEMS[id][3] : 0), 0), other = locked.find(id => AV.ITEMS[id][2] !== 'tokens');
   $('wdSave').textContent = other ? (AV.ITEMS[other][2] === 'pro' ? 'Needs Pro 👑' : AV.ITEMS[other][2] === 'season' ? `Unlocks at season tier ${AV.ITEMS[other][3]}` : `Get the ${AV.PACKS[AV.ITEMS[other][2].slice(5)].name}`) : cost ? `Buy & save · 🪙${cost}` : 'Save look';
 }
 $('wdSave').onclick = () => {
-  const locked = ['hat', 'top', 'x'].map(k => wDraft[k]).filter(id => !owns(id)), other = locked.find(id => AV.ITEMS[id][2] !== 'tokens');
+  const locked = ['hat', 'top', 'x', 'tr', 'zs'].map(k => wDraft[k]).filter(id => !owns(id)), other = locked.find(id => AV.ITEMS[id][2] !== 'tokens');
   if (other) { const k = AV.ITEMS[other][2]; if (k === 'pro') { $('mWard').classList.remove('on'); openPro('skins'); } else if (k.startsWith('pack:')) { wCat = 'packs'; renderWardrobe(); } else toast(`Reach season tier ${AV.ITEMS[other][3]} to unlock`); return; }
   const cost = locked.reduce((a, id) => a + AV.ITEMS[id][3], 0);
   if (cost > S.tokens) { toast(`You need ${num(cost - S.tokens)} more tokens`); return; }
-  S.tokens -= cost; (S.owned ||= []).push(...locked); S.av = {...wDraft}; save();
+  S.tokens -= cost; (S.owned ||= []).push(...locked); S.av = {...wDraft}; save(); applyFx();
   $('mWard').classList.remove('on'); toast(cost ? `New look unlocked! −${cost} tokens` : 'Looking good!'); buzz('MEDIUM'); hud(); renderAll(); serverSync(true);
 };
 async function buyPack(k) {
@@ -2378,6 +2386,8 @@ $('bWardrobe').onclick = () => { $('mProf').classList.remove('on'); openWardrobe
 $('bWardrobe2').onclick = openWardrobe;
 
 /* ---------- podium leaderboard ---------- */
+function trClass() { const t = (S.av && S.av.tr) || 'classic'; return 'tr-' + t; }
+function applyFx() { if (trail) { const el = trail.getElement(); if (el) { el.classList.forEach(c => c.startsWith('tr-') && el.classList.remove(c)); el.classList.add(trClass()); } trail.setStyle(S.av.tr === 'steps' ? {dashArray: '1 11', weight: 6} : {dashArray: null, weight: 5}); } redrawAllOwn(); }
 const rowAv = r => r.me ? S.av : (avDec(r.av) || AV.forName(r.n));
 function renderPodium(rows) {
   const top = rows.slice(0, 3), col = r => TEAMS[r.c] ? TEAMS[r.c].col : '#888';
@@ -2397,6 +2407,6 @@ async function boot() {
   if (!S.onboarded) { renderPick(); $('onb').classList.add('on'); }
   else boot2();
 }
-window.__sk.X = X; window.__sk.openWardrobe = openWardrobe; window.__sk.owns = owns; window.__sk.SV = SV; window.__sk.herePos = herePos; window.__sk.ensureAccount = ensureAccount; window.__sk.serverSync = serverSync; window.__sk.boardRows = boardRows; window.__sk.openReport = openReport; window.__sk.isDark = isDark; window.__sk.parkOpen = parkOpen; window.__sk.sunTimes = sunTimes; window.__sk.nightAdjust = nightAdjust; window.__sk.inPoly = inPoly; window.__sk.rivalOf = rivalOf; window.__sk.hexId = hexId; window.__sk.hexCenter = hexCenter; window.__sk.startSession = startSession; window.__sk.stopSession = stopSession; window.__sk.runRaids = runRaids; window.__sk.siegeState = siegeState; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
+window.__sk.X = X; window.__sk.openWardrobe = openWardrobe; window.__sk.applyFx = applyFx; window.__sk.owns = owns; window.__sk.SV = SV; window.__sk.herePos = herePos; window.__sk.ensureAccount = ensureAccount; window.__sk.serverSync = serverSync; window.__sk.boardRows = boardRows; window.__sk.openReport = openReport; window.__sk.isDark = isDark; window.__sk.parkOpen = parkOpen; window.__sk.sunTimes = sunTimes; window.__sk.nightAdjust = nightAdjust; window.__sk.inPoly = inPoly; window.__sk.rivalOf = rivalOf; window.__sk.hexId = hexId; window.__sk.hexCenter = hexCenter; window.__sk.startSession = startSession; window.__sk.stopSession = stopSession; window.__sk.runRaids = runRaids; window.__sk.siegeState = siegeState; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
 boot();
 })();
