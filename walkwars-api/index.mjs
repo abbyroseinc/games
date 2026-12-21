@@ -102,7 +102,7 @@ async function savePlayer(p) {
   if (p.week !== wk) { p.week = wk; p.pts = 0; }
   p.g1pk = 'W#' + wk; p.g1sk = p.pts; p.g2pk = 'W#' + wk + '#' + p.cc; p.g2sk = p.pts;
   await db.put(p);
-  if (p.tile) await db.put({pk: 'PT#' + p.tile, sk: 'P#' + p.id, id: p.id, n: p.name, cc: p.cc, c: p.crew, b: !!p.bot, pts: p.pts, week: p.week, pro: !!p.pro});
+  if (p.tile) await db.put({pk: 'PT#' + p.tile, sk: 'P#' + p.id, id: p.id, n: p.name, cc: p.cc, c: p.crew, b: !!p.bot, pts: p.pts, week: p.week, pro: !!p.pro, av: p.av});
 }
 async function moveTile(p, tile) { if (p.tile && p.tile !== tile) await db.del('PT#' + p.tile, 'P#' + p.id); p.tile = tile; }
 
@@ -191,6 +191,25 @@ export async function seedWorld(per = 21, budgetMs = 240000) {
   await db.put({pk: 'META', sk: 'seedWorld', t: Date.now()}); return {created: n, done: true};
 }
 
+/* ---------------- Apple Maps: short-lived MapKit JS tokens and signed map snapshots ---------------- */
+// Needs env: MAPKIT_KEY (the .p8 private key text), MAPKIT_KEY_ID, APPLE_TEAM_ID. The key never leaves the server.
+const b64u = buf => Buffer.from(buf).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+const mapkitReady = () => !!(process.env.MAPKIT_KEY && process.env.MAPKIT_KEY_ID && process.env.APPLE_TEAM_ID);
+const pem = () => { const k = process.env.MAPKIT_KEY.replace(/\\n/g, '\n').trim(); return k.includes('BEGIN') ? k : '-----BEGIN PRIVATE KEY-----\n' + k.replace(/\s+/g, '').match(/.{1,64}/g).join('\n') + '\n-----END PRIVATE KEY-----'; };
+const es256 = data => crypto.sign('sha256', Buffer.from(data), {key: pem(), dsaEncoding: 'ieee-p1363'});
+function mapkitToken() {
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64u(JSON.stringify({alg: 'ES256', kid: process.env.MAPKIT_KEY_ID, typ: 'JWT'})), body = b64u(JSON.stringify({iss: process.env.APPLE_TEAM_ID, iat: now, exp: now + 1800}));
+  return head + '.' + body + '.' + b64u(es256(head + '.' + body));
+}
+function snapshotUrl(q) {
+  const lat = +q.lat, lng = +q.lng, w = Math.min(640, Math.max(100, +q.w || 600)), h = Math.min(640, Math.max(100, +q.h || 600));
+  const spanLat = Math.min(1, Math.max(0.001, +q.slat || 0.01)), spanLng = Math.min(1, Math.max(0.001, +q.slng || 0.01));
+  const type = q.t === 'satellite' ? 'satellite' : 'standard';
+  const path = `/api/v1/snapshot?center=${lat.toFixed(6)},${lng.toFixed(6)}&span=${spanLat.toFixed(5)},${spanLng.toFixed(5)}&size=${w}x${h}&scale=2&t=${type}&poi=0&teamId=${process.env.APPLE_TEAM_ID}&keyId=${process.env.MAPKIT_KEY_ID}`;
+  return 'https://snapshot.apple-mapkit.com' + path + '&signature=' + b64u(es256(path));
+}
+
 /* ---------------- routes ---------------- */
 async function register(b) {
   const lat = +b.lat, lng = +b.lng; if (!(Math.abs(lat) <= 85 && Math.abs(lng) <= 180)) return json(400, {error: 'location needed'});
@@ -217,7 +236,7 @@ async function sync(p, b) {
     for (const d of (b.defend || []).slice(0, 20)) { const h = parseHex(d); if (!h) continue; const z = await db.get('T#' + tileOf(...h), 'H#' + d); if (z && z.o === p.id && z.a && dist(hexCenter(...h), {lat, lng}) < 400) { delete z.a; z.ts = now; await db.put(z); await db.del('ATTACKS', d); } }
   }
   if (Number.isFinite(+b.weekPts)) p.pts = Math.max(p.week === weekId() ? p.pts : 0, Math.min(+b.weekPts, (p.week === weekId() ? p.pts : 0) + 5000)); // points can only go up, and not absurdly fast
-  if (b.name) p.name = clean(b.name, 24) || p.name; if (b.crew) p.crew = okCrew(b.crew); if (b.cc) p.cc = okCC(b.cc); p.pro = !!b.pro;
+  if (b.name) p.name = clean(b.name, 24) || p.name; if (b.crew) p.crew = okCrew(b.crew); if (b.cc) p.cc = okCC(b.cc); p.pro = !!b.pro; if (b.av && /^[\w.]{5,60}$/.test(b.av)) p.av = b.av;
   await savePlayer(p);
   for (const l of await db.query('LOST#' + p.id)) { out.lost.push({h: l.h, by: l.by, bot: l.byBot, c: l.c, t: l.t}); await db.del(l.pk, l.sk); }
   if (p.tile) for (const t of tilesAround(p.tile, 2)) for (const z of await db.query('T#' + t, 'H#')) if (z.o === p.id && z.a) out.attacks.push({h: z.h, by: z.a.n, c: z.a.c, end: z.a.end});
@@ -230,7 +249,7 @@ async function zones(qs) {
 }
 async function leaderboard(p, qs) {
   const scope = ['area', 'country', 'world'].includes(qs.scope) ? qs.scope : 'area', wk = weekId();
-  const row = x => ({id: x.id, n: x.name || x.n, cc: x.cc, c: x.crew || x.c, p: x.week === wk ? (x.pts || 0) : 0, b: !!(x.bot || x.b), pro: !!x.pro});
+  const row = x => ({id: x.id, n: x.name || x.n, cc: x.cc, c: x.crew || x.c, p: x.week === wk ? (x.pts || 0) : 0, b: !!(x.bot || x.b), pro: !!x.pro, av: x.av});
   let rows, size, rank = 0;
   if (scope === 'area') {
     rows = (await playersNear(p.tile, 2)).map(row).sort((a, b) => b.p - a.p); size = rows.length; rank = rows.findIndex(r => r.id === p.id) + 1; rows = rows.slice(0, 50);
@@ -284,6 +303,8 @@ export const handler = async (event) => {
     if (path === '/v1/leaderboard') return await leaderboard(p, qs);
     if (path === '/v1/report' && method === 'POST') return await report(p, b);
     if (path === '/v1/food-photo' && method === 'POST') return await foodPhoto(b);
+    if (path === '/v1/mapkit-token') return mapkitReady() ? json(200, {token: mapkitToken()}) : json(503, {error: 'apple maps not set up yet'});
+    if (path === '/v1/snapshot') return mapkitReady() ? json(200, {url: snapshotUrl(qs)}) : json(503, {error: 'apple maps not set up yet'});
     return json(404, {error: 'not found'});
   } catch (e) { console.error(e); return json(500, {error: 'server error'}); }
 };
