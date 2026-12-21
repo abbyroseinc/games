@@ -446,18 +446,20 @@ function stopSession() {
 $('goBtn').onclick = startSession; $('hStart').onclick = startSession; $('stopBtn').onclick = stopSession;
 
 /* ---------------- location ---------------- */
-let watchId = null, simTarget = null, simSpeed = 1.4;
+let watchId = null, simTarget = null, simSpeed = 1.4, realPos = null;
+function gotReal(lat, lng) { const first = !realPos; realPos = {lat, lng, t: Date.now()}; S.realPos = [lat, lng, Date.now()]; if (first && X.weatherNow) X.weatherNow(); }
 function startBrowserGPS() {
   if (watchId != null || !navigator.geolocation) { if (!me) setTest(true); return; }
   try {
     watchId = navigator.geolocation.watchPosition(p => {
+      gotReal(p.coords.latitude, p.coords.longitude);
       if (S.opts.test) return;
       onPos(p.coords.latitude, p.coords.longitude, p.coords.speed, p.coords.accuracy, p.timestamp);
     }, () => { if (!S.opts.test && !me) { setTest(true); toast('No GPS here, test mode on'); } }, {enableHighAccuracy: true, maximumAge: 1000, timeout: 20000});
   } catch (e) { setTest(true); }
 }
 if (NATIVE && SK) {
-  SK.addListener('location', d => { if (!S.opts.test) onPos(d.lat, d.lng, d.speed, d.accuracy, d.time, d.alt, d.vacc, d.sim); });
+  SK.addListener('location', d => { if (!d.sim) gotReal(d.lat, d.lng); if (!S.opts.test) onPos(d.lat, d.lng, d.speed, d.accuracy, d.time, d.alt, d.vacc, d.sim); });
   SK.addListener('locationError', () => {});
 }
 async function startGPS() {
@@ -1698,24 +1700,38 @@ function wxAdvice(w) {
   if (w.wind >= 40) return {kind: 'cold', bad: false, title: 'Very windy', text: 'Pick sheltered streets and wear a windproof layer.'};
   return {kind: 'nice', bad: false, title: 'Great weather for a walk', text: w.pop >= 50 ? `Rain later (${w.pop}% chance). Go early.` : 'Perfect time to claim some streets.'};
 }
+const WK_CODE = {thunderstorms: 95, strongStorms: 95, isolatedThunderstorms: 95, scatteredThunderstorms: 95, tropicalStorm: 95, hurricane: 95,
+  heavyRain: 65, rain: 63, drizzle: 51, sunShowers: 80, freezingRain: 66, freezingDrizzle: 56, hail: 67,
+  snow: 73, heavySnow: 75, flurries: 71, sunFlurries: 71, blizzard: 75, blowingSnow: 73, sleet: 77, wintryMix: 77,
+  foggy: 45, haze: 45, smoky: 45, blowingDust: 45, cloudy: 3, mostlyCloudy: 3, partlyCloudy: 2, mostlyClear: 1, clear: 0, hot: 0, frigid: 0, windy: 2, breezy: 2};
 async function loadWeather(force) {
-  const c = me || (S.lastPos && L.latLng(S.lastPos[0], S.lastPos[1])); if (!c) return;
-  if (!force && WX && Date.now() - WX.t < 30 * 6e4 && !WX.demo) return;
-  try {
-    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 7000);
-    const u = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat.toFixed(3)}&longitude=${c.lng.toFixed(3)}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&timezone=auto&forecast_days=1`;
-    const d = await (await fetch(u, {signal: ctl.signal})).json();
-    WX = {t: Date.now(), temp: d.current.temperature_2m, feels: d.current.apparent_temperature, code: d.current.weather_code, wind: d.current.wind_speed_10m, max: d.daily.temperature_2m_max[0], min: d.daily.temperature_2m_min[0], pop: d.daily.precipitation_probability_max[0] || 0, uv: d.daily.uv_index_max[0] || 0};
-  } catch (e) { if (!WX) { if (S.opts.test) { setWx('nice'); WX.demoK = 'nice'; } return; } }
-  showWeather();
+  // weather comes only from the phone's real location: never the test position, never a guess
+  const rp = realPos || (S.realPos && Date.now() - S.realPos[2] < 6 * 36e5 ? {lat: S.realPos[0], lng: S.realPos[1]} : null);
+  if (!rp) { if (WX && !WX.demo) showWeather(); return; }
+  if (!force && WX && Date.now() - WX.t < 20 * 6e4 && !WX.demo && L.latLng(WX.lat, WX.lng).distanceTo(L.latLng(rp.lat, rp.lng)) < 5000) return;
+  let w = null;
+  if (NATIVE && P.SKNative && P.SKNative.weather) {   // Apple WeatherKit on the iPhone
+    try { const d = await P.SKNative.weather({lat: rp.lat, lng: rp.lng}); if (d && d.temp != null) w = {temp: d.temp, feels: d.feels, code: WK_CODE[d.cond] ?? 3, wind: d.wind, max: d.max, min: d.min, pop: Math.round((d.pop || 0) * 100), uv: d.uv || 0, src: 'apple'}; } catch (e) {}
+  }
+  if (!w) {   // free Open-Meteo as a backup
+    try {
+      const ctl = new AbortController(); setTimeout(() => ctl.abort(), 7000);
+      const u = `https://api.open-meteo.com/v1/forecast?latitude=${rp.lat.toFixed(3)}&longitude=${rp.lng.toFixed(3)}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&timezone=auto&forecast_days=1`;
+      const d = await (await fetch(u, {signal: ctl.signal})).json();
+      if (d.current) w = {temp: d.current.temperature_2m, feels: d.current.apparent_temperature, code: d.current.weather_code, wind: d.current.wind_speed_10m, max: d.daily.temperature_2m_max[0], min: d.daily.temperature_2m_min[0], pop: d.daily.precipitation_probability_max[0] || 0, uv: d.daily.uv_index_max[0] || 0, src: 'openmeteo'};
+    } catch (e) {}
+  }
+  if (w) { WX = {...w, t: Date.now(), lat: rp.lat, lng: rp.lng}; showWeather(); if (cur === 'home') renderPlanCard(); }
+  else if (WX && WX.demo) { WX = null; showWeather(); }
 }
+X.weatherNow = () => loadWeather(true);
 function setWx(k) { WX = {...WX_DEMO[k], t: Date.now(), demo: true}; showWeather(); }
 function showWeather() {
   const a = wxAdvice(WX);
   if (!WX || !a) { $('wxChip').style.display = 'none'; $('wxBox').innerHTML = ''; return; }
   $('wxChip').style.display = ''; $('wxChip').textContent = wxIcon(WX) + ' ' + tempTxt(WX.temp);
-  $('wxBox').innerHTML = `<div class="wxcard ${a.kind}" id="wxCard"><div class="wt"><small>${wxIcon(WX)}</small>${tempTxt(WX.temp)}</div><div class="grow"><b>${esc(a.title)}</b><small>${esc(a.text)}</small><small style="display:block;margin-top:3px">High ${tempTxt(WX.max)} · Low ${tempTxt(WX.min)}${WX.demo ? ' · test weather' : ''}</small></div></div>`;
-  $('wxCard').onclick = () => { if (S.opts.test) { const ks = Object.keys(WX_DEMO), i = (ks.indexOf(WX.demoK) + 1) % ks.length; setWx(ks[i]); WX.demoK = ks[i]; showWeather(); renderPlanCard(); } };
+  $('wxBox').innerHTML = `<div class="wxcard ${a.kind}" id="wxCard"><div class="wt"><small>${wxIcon(WX)}</small>${tempTxt(WX.temp)}</div><div class="grow"><b>${esc(a.title)}</b><small>${esc(a.text)}</small><small style="display:block;margin-top:3px">High ${tempTxt(WX.max)} · Low ${tempTxt(WX.min)} · ${WX.demo ? 'TEST weather, not real' : WX.src === 'apple' ? '<a href="https://weatherkit.apple.com/legal-attribution.html" target="_blank" style="color:inherit"> Weather</a>' : 'Open-Meteo'}${WX.demo ? '' : ' · now'}</small></div></div>`;
+  $('wxCard').onclick = () => { if (WX.demo) { const ks = Object.keys(WX_DEMO), i = (ks.indexOf(WX.demoK) + 1) % ks.length; setWx(ks[i]); WX.demoK = ks[i]; showWeather(); renderPlanCard(); } };
 }
 $('wxChip').onclick = () => { const a = wxAdvice(WX); if (a) toast(a.title); };
 setInterval(() => loadWeather(), 10 * 6e4);
