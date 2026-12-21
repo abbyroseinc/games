@@ -214,7 +214,7 @@ function drawTokens() {
     const y0 = Math.floor(Math.min(a.y, c.y) / CELL), y1 = Math.floor(Math.max(a.y, c.y) / CELL);
     if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 400)
       for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++)
-        for (const t of cellTokens(x, y)) if (!got.has(t.id)) want[t.id] = t;
+        for (const t of cellTokens(x, y)) if (!got.has(t.id) && (t.v > 10 || map.getZoom() >= 16)) want[t.id] = t; // zoomed out: only 50s and 200s, so the map stays readable
   }
   if (map.getZoom() >= 14) for (const t of extras()) want[t.id] = t;
   for (const id in tokMarks) if (!want[id]) { tokLayer.removeLayer(tokMarks[id]); delete tokMarks[id]; }
@@ -375,6 +375,7 @@ async function startSession() {
   hud(); buzz('MEDIUM'); liveActivity('start');
 }
 function stopSession() {
+  if (bot) botStop();
   const s = sess; sess = null; liveActivity('end');
   if (NATIVE && SK) { SK.keepAwake({on: false}).catch(() => {}); if (document.hidden) SK.stopTracking().catch(() => {}); }
   recUI(false);
@@ -431,6 +432,43 @@ function setTest(on) {
 $$('#testBar button').forEach(b => b.onclick = () => { simSpeed = +b.dataset.s; $$('#testBar button').forEach(x => x.classList.toggle('on', x === b)); });
 map.on('click', e => { if (S.opts.test) { simTarget = e.latlng; follow = true; } else zoneInfo(e.latlng); });
 map.on('contextmenu', e => zoneInfo(e.latlng));
+/* ---------------- test bot: walks today's route and grabs tokens on the way, at 4x speed ---------------- */
+let bot = null;
+function botNext() {
+  if (!me) return null;
+  const rt = routeToday(), nextCp = rt.pts.findIndex((_, i) => !rt.done.includes(i));
+  if (bot.detours < 3) { // grab a token close by first
+    const t = tokensAround(me, 1).filter(t => map.distance(t.ll, me) < 90).sort((a, b) => map.distance(a.ll, me) - map.distance(b.ll, me))[0];
+    if (t) { bot.detours++; return t.ll; }
+  }
+  bot.detours = 0;
+  if (nextCp >= 0) return rt.pts[nextCp];
+  if (!bot.home) { bot.home = true; return bot.start; }
+  return null;
+}
+function botStop(msg) {
+  if (!bot) return; clearInterval(bot.iv); bot = null; $('botBtn').classList.remove('on');
+  if (msg) toast(msg);
+}
+$('botBtn').onclick = async () => {
+  if (bot) { botStop('Bot stopped'); return; }
+  if (!S.opts.test) setTest(true);
+  if (!me) onPos(...(S.lastPos || DEFAULT), 0, 5, Date.now());
+  show('map');
+  if (!sess) await startSession();
+  bot = {start: me, detours: 0, home: false, t: Date.now(), target: null, speed: simSpeed};
+  $('botBtn').classList.add('on'); follow = true; map.setZoom(17); toast('Bot is walking today’s route at 4× speed');
+  bot.iv = setInterval(() => {
+    if (!bot) return;
+    if (!sess) return botStop();
+    if (!bot.target) { bot.target = botNext(); if (!bot.target) { botStop(); toast('Bot finished the route'); setTimeout(stopSession, 900); return; } }
+    bot.t += 500; // 4x: half a second of travel every 125 ms
+    const sp = simSpeed, d = map.distance(me, bot.target), step = sp * .5;
+    if (d <= step) { onPos(bot.target.lat, bot.target.lng, sp, 5, bot.t); bot.target = null; return; }
+    const f = step / d; onPos(me.lat + (bot.target.lat - me.lat) * f, me.lng + (bot.target.lng - me.lng) * f, sp, 5, bot.t);
+  }, 125);
+};
+window.__sk = {get S() { return S; }, get sess() { return sess; }, get me() { return me; }, routeToday, onPos, tokensAround, openChest, shareCard, renderCard, get bot() { return bot; }};
 setInterval(() => {
   if (!S.opts.test || !simTarget || !me) return;
   const d = map.distance(me, simTarget), step = simSpeed * .5;
