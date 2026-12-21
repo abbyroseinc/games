@@ -385,6 +385,7 @@ function recUI(on) {
 $('rcHead').onclick = () => $('recCard').classList.toggle('open');
 async function startSession() {
   show('map');
+  { const a = wxAdvice(WX); if (a && a.bad) setTimeout(() => toast(a.title + '. Be careful out there.'), 600); }
   if (NATIVE && SK) {
     const st = (await SK.requestLocation({always: true}).catch(() => ({}))).status;
     if (st === 'denied' || st === 'restricted') { toast('Location is off. Turn it on in Settings'); return; }
@@ -1283,7 +1284,7 @@ X.onPts = (p) => {
   const after = Math.min(30, Math.floor(S.season.pts / TIER));
   for (let t = before + 1; t <= after; t++) grantTier(t);
 };
-X.onSession = () => { scheduleRaidAlerts(); pushWidget(); };
+X.onSession = (s) => { scheduleRaidAlerts(); pushWidget(); const t = todayPlan(); if (t && t.type === 'walk' && !dayDone() && (s.activeSec >= t.min * 60 * .8 || (S.opts.test && s.dur >= 60))) setTimeout(() => markDone(dow(), 'walk'), 1200); };
 X.afterRaids = () => scheduleRaidAlerts();
 
 /* ================= raid alerts ================= */
@@ -1621,6 +1622,7 @@ $('restoreIn').onchange = async () => {
 /* ================= home + settings ================= */
 X.home = () => {
   settleChallenges(); settleWar();
+  showWeather(); renderPlanCard(); loadWeather();
   $('raidBox').innerHTML = raidHTML(); if ($('raidShow')) $('raidShow').onclick = showRisk;
   $('warCard').innerHTML = warCardHTML(); $('warCard').onclick = openWar;
   $('seasonCard').innerHTML = seasonCardHTML(); $('seasonCard').onclick = openSeason;
@@ -1650,7 +1652,234 @@ const _badges = badgeList;
 badgeList = function () { return _badges().concat([['swords', 'War winner', S.stats.wars >= 1], ['trophy', 'Duelist', S.stats.wins >= 3], ['calendar', 'Season tier 10', (S.season.got || []).includes(10)], ['crown', 'Pro', !!S.pro]]); };
 
 X.boot = () => loadPro().then(() => { if (cur === 'home') renderHome(); });
-window.__sk.X = X; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
+window.__sk.X = X; window.__sk.setWx = setWx; window.__sk.planNums = planNums; window.__sk.todayPlan = todayPlan; window.__sk.mealsFor = mealsFor; window.__sk.openPro = openPro; window.__sk.openChal = openChal; window.__sk.openSeason = openSeason; window.__sk.raidPlan = raidPlan; window.__sk.atRisk = atRisk; window.__sk.warNow = warNow;
+
+/* ===================== weather (free Open-Meteo, no key) ===================== */
+let WX = null; // {t, temp, feels, code, rain, uv, max, min, pop, wind}
+const WX_DEMO = {hot: {temp: 37, feels: 40, code: 0, uv: 10, max: 38, min: 27, pop: 5, wind: 8}, cold: {temp: -2, feels: -7, code: 3, uv: 1, max: 1, min: -6, pop: 10, wind: 22}, rain: {temp: 14, feels: 13, code: 63, uv: 2, max: 16, min: 11, pop: 90, wind: 18}, storm: {temp: 24, feels: 26, code: 95, uv: 3, max: 27, min: 21, pop: 95, wind: 35}, nice: {temp: 21, feels: 21, code: 1, uv: 5, max: 23, min: 14, pop: 5, wind: 9}};
+const tempTxt = c => S.units === 'mi' ? Math.round(c * 9 / 5 + 32) + '°F' : Math.round(c) + '°C';
+const wxIcon = w => w.code >= 95 ? '⛈️' : (w.code >= 71 && w.code <= 77) || w.code === 85 || w.code === 86 ? '❄️' : (w.code >= 51 && w.code <= 67) || (w.code >= 80 && w.code <= 82) ? '🌧️' : w.code >= 45 && w.code <= 48 ? '🌫️' : w.code >= 3 ? '☁️' : w.code >= 1 ? '🌤️' : '☀️';
+function wxAdvice(w) {
+  if (!w) return null;
+  const f = w.feels, rainy = (w.code >= 51 && w.code <= 67) || (w.code >= 80 && w.code <= 82), snowy = (w.code >= 71 && w.code <= 77) || w.code === 85 || w.code === 86;
+  if (w.code >= 95) return {kind: 'storm', bad: true, title: 'Thunderstorms today. Stay inside', text: 'Skip the walk. Today\u2019s plan switches to a home workout, and it still counts for your streak.'};
+  if (f <= -15) return {kind: 'danger', bad: true, title: 'Dangerously cold. Stay in', text: `Feels like ${tempTxt(f)}. Frostbite can start fast. Do the indoor workout instead.`};
+  if (f >= 40) return {kind: 'danger', bad: true, title: 'Too hot to walk today', text: `Feels like ${tempTxt(f)}. Stay inside in the heat of the day, drink extra water (about 500 ml more), and do the home workout.`};
+  if (snowy) return {kind: 'cold', bad: true, title: 'Snowy. Best to stay home', text: 'Slippery out there. Today\u2019s walk swaps to an indoor workout.'};
+  if (rainy) return {kind: 'rain', bad: true, title: 'Rainy. Stay home today', text: 'Today\u2019s walk swaps to an indoor workout. If you do go out, wear a rain jacket and watch for slippery paths.'};
+  if (f >= 32) return {kind: 'hot', bad: false, title: 'Hot today. Hydrate well', text: `Feels like ${tempTxt(f)}. Walk before 9am or after 7pm, take water, and aim for about 500 ml more than usual.`};
+  if (f <= 5) return {kind: 'cold', bad: false, title: 'Cold out. Wear a jacket', text: `Feels like ${tempTxt(f)}. Layer up: jacket, gloves and a hat. Warm up indoors for 5 minutes first.`};
+  if (w.uv >= 8) return {kind: 'hot', bad: false, title: 'Strong sun. Sunscreen on', text: `UV is ${Math.round(w.uv)}. Wear sunscreen and a cap, and carry water.`};
+  if (w.wind >= 40) return {kind: 'cold', bad: false, title: 'Very windy', text: 'Pick sheltered streets and wear a windproof layer.'};
+  return {kind: 'nice', bad: false, title: 'Great weather for a walk', text: w.pop >= 50 ? `Rain later (${w.pop}% chance). Go early.` : 'Perfect time to claim some streets.'};
+}
+async function loadWeather(force) {
+  const c = me || (S.lastPos && L.latLng(S.lastPos[0], S.lastPos[1])); if (!c) return;
+  if (!force && WX && Date.now() - WX.t < 30 * 6e4 && !WX.demo) return;
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 7000);
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat.toFixed(3)}&longitude=${c.lng.toFixed(3)}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&timezone=auto&forecast_days=1`;
+    const d = await (await fetch(u, {signal: ctl.signal})).json();
+    WX = {t: Date.now(), temp: d.current.temperature_2m, feels: d.current.apparent_temperature, code: d.current.weather_code, wind: d.current.wind_speed_10m, max: d.daily.temperature_2m_max[0], min: d.daily.temperature_2m_min[0], pop: d.daily.precipitation_probability_max[0] || 0, uv: d.daily.uv_index_max[0] || 0};
+  } catch (e) { if (!WX) { if (S.opts.test) { setWx('nice'); WX.demoK = 'nice'; } return; } }
+  showWeather();
+}
+function setWx(k) { WX = {...WX_DEMO[k], t: Date.now(), demo: true}; showWeather(); }
+function showWeather() {
+  const a = wxAdvice(WX);
+  if (!WX || !a) { $('wxChip').style.display = 'none'; $('wxBox').innerHTML = ''; return; }
+  $('wxChip').style.display = ''; $('wxChip').textContent = wxIcon(WX) + ' ' + tempTxt(WX.temp);
+  $('wxBox').innerHTML = `<div class="wxcard ${a.kind}" id="wxCard"><div class="wt"><small>${wxIcon(WX)}</small>${tempTxt(WX.temp)}</div><div class="grow"><b>${esc(a.title)}</b><small>${esc(a.text)}</small><small style="display:block;margin-top:3px">High ${tempTxt(WX.max)} · Low ${tempTxt(WX.min)}${WX.demo ? ' · test weather' : ''}</small></div></div>`;
+  $('wxCard').onclick = () => { if (S.opts.test) { const ks = Object.keys(WX_DEMO), i = (ks.indexOf(WX.demoK) + 1) % ks.length; setWx(ks[i]); WX.demoK = ks[i]; showWeather(); renderPlanCard(); } };
+}
+$('wxChip').onclick = () => { const a = wxAdvice(WX); if (a) toast(a.title); };
+setInterval(() => loadWeather(), 10 * 6e4);
+
+/* ===================== personal plan ===================== */
+const MOVES = {
+  squat: ['Squats', 'reps', 12], push: ['Push-ups (knees are fine)', 'reps', 8], plank: ['Plank', 'sec', 30], bridge: ['Glute bridges', 'reps', 15],
+  lunge: ['Reverse lunges (each leg)', 'reps', 10], climb: ['Mountain climbers', 'sec', 30], deadbug: ['Dead bugs', 'reps', 12], bicycle: ['Bicycle crunches', 'reps', 16],
+  side: ['Side plank (each side)', 'sec', 20], jacks: ['Jumping jacks', 'sec', 40], wall: ['Wall sit', 'sec', 30], super: ['Supermans', 'reps', 12],
+  knees: ['High knees', 'sec', 30], march: ['March in place', 'sec', 60], stretch: ['Stretch: hamstrings, hips, chest', 'sec', 60]
+};
+const WORKOUTS = {
+  strength: ['squat', 'push', 'lunge', 'bridge', 'plank', 'super'],
+  core: ['plank', 'deadbug', 'bicycle', 'side', 'climb', 'bridge'],
+  indoor: ['jacks', 'knees', 'squat', 'climb', 'march', 'plank'],
+  rest: ['stretch', 'march']
+};
+const NONVEG = /chicken|mutton|fish|egg|beef|steak|pork|pastor|bacon|blt|wing|nugget|hot dog|pepperoni|ceviche|burger|meatball|omelette/i;
+const foodK = n => { const f = ALLFOODS.find(x => x.n === n); return f ? f.k : 0; };
+const COMBOS = {
+  Indian: {
+    B: [[['Idli', 2], ['Sambar', 1]], [['Poha', 1], ['Masala chai', 1]], [['Upma', 1], ['Banana', 1]], [['Plain dosa', 2], ['Coconut chutney', 1]], [['Uttapam', 1], ['Sambar', 1]], [['Omelette', 1], ['Roti / chapati', 1]], [['Aloo paratha', 1], ['Raita', 0.5]]],
+    M: [[['Roti / chapati', 2], ['Dal tadka', 1], ['Mixed veg curry', 1]], [['Plain rice', 1], ['Sambar', 1], ['Bhindi masala', 1]], [['Roti / chapati', 2], ['Chana masala', 1], ['Raita', 0.5]], [['Plain rice', 1], ['Rajma', 1]], [['Roti / chapati', 2], ['Palak paneer', 1]], [['Veg biryani', 0.75], ['Raita', 1]], [['Roti / chapati', 2], ['Aloo gobi', 1], ['Dal tadka', 0.5]],
+        [['Roti / chapati', 2], ['Chicken curry', 1]], [['Plain rice', 1], ['Fish curry', 1]], [['Tandoori chicken', 1], ['Roti / chapati', 1], ['Raita', 0.5]], [['Egg curry', 1], ['Roti / chapati', 2]], [['Chicken biryani', 0.75], ['Raita', 0.5]], [['Chicken tikka', 1], ['Roti / chapati', 1], ['Dal tadka', 0.5]]],
+    S: [[['Banana', 1]], [['Apple', 1]], [['Almonds', 1]], [['Buttermilk', 1]], [['Greek yogurt', 1]], [['Papaya', 1]], [['Dhokla', 1]], [['Masala chai', 1]]]
+  },
+  Mexican: {
+    B: [[['Scrambled eggs', 1], ['Toast with butter', 1]], [['Oatmeal', 1], ['Banana', 1]], [['Greek yogurt', 1], ['Grapes', 1]], [['Black beans', 1], ['Scrambled eggs', 1]]],
+    M: [[['Chicken burrito bowl', 1]], [['Chicken taco', 2], ['Black beans', 1]], [['Chicken fajitas', 1]], [['Fish taco', 2], ['Salsa', 1]], [['Chicken enchilada', 2], ['Black beans', 1]], [['Veggie burrito', 1]], [['Cheese enchilada', 2], ['Black beans', 1]], [['Cheese quesadilla', 1], ['Salsa', 1], ['Guacamole', 1]], [['Black beans', 1], ['Mexican rice', 1], ['Guacamole', 1]]],
+    S: [[['Apple', 1]], [['Orange', 1]], [['Almonds', 1]], [['Watermelon', 1]], [['Greek yogurt', 1]], [['Tortilla chips', 0.5], ['Salsa', 1]]]
+  },
+  American: {
+    B: [[['Oatmeal', 1], ['Banana', 1]], [['Omelette', 1], ['Toast with butter', 1]], [['Greek yogurt', 1], ['Grapes', 1]], [['Cereal with milk', 1]], [['Scrambled eggs', 1], ['Toast with butter', 1]]],
+    M: [[['Grilled chicken breast', 1], ['Garden salad', 1], ['Plain rice', 0.5]], [['Caesar salad', 1]], [['Sub sandwich', 1]], [['Chicken sandwich', 1]], [['Garden salad', 1], ['Mac and cheese', 0.75]], [['Grilled chicken breast', 1], ['Garden salad', 1]], [['Minestrone soup', 1], ['Garden salad', 1], ['Toast with butter', 1]]],
+    S: [[['Apple', 1]], [['Banana', 1]], [['Almonds', 1]], [['Greek yogurt', 1]], [['Protein bar', 1]], [['Orange', 1]]]
+  }
+};
+COMBOS.Any = {B: [].concat(...['Indian', 'Mexican', 'American'].map(c => COMBOS[c].B)), M: [].concat(...['Indian', 'Mexican', 'American'].map(c => COMBOS[c].M)), S: [].concat(...['Indian', 'Mexican', 'American'].map(c => COMBOS[c].S))};
+const comboK = c => Math.round(c.reduce((a, [n, q]) => a + foodK(n) * q, 0));
+const comboTxt = c => c.map(([n, q]) => (q !== 1 ? (q === 0.5 ? '½ ' : q === 0.75 ? '¾ ' : q + '× ') : '') + n.replace(' / chapati', '')).join(' + ');
+
+let pDraft = {};
+function openPlanSetup() {
+  const p = S.plan || {};
+  pDraft = {goal: p.goal || 'belly', sex: p.sex || 'm', act: p.act || 1.375, days: p.days || 4, min: p.min || 30, cuis: p.cuis || (myNat() === 'IN' ? 'Indian' : myNat() === 'MX' ? 'Mexican' : 'Any'), veg: !!p.veg};
+  const metric = S.units === 'km';
+  $('pHtL').textContent = metric ? 'Height (cm)' : 'Height (inches)'; $('pWtL').textContent = metric ? 'Weight (kg)' : 'Weight (lb)';
+  $('pAge').value = p.age || ''; $('pHt').value = p.cm ? (metric ? Math.round(p.cm) : Math.round(p.cm / 2.54)) : ''; $('pWt').value = p.kg ? (metric ? +p.kg.toFixed(1) : Math.round(p.kg * 2.2046)) : '';
+  $('pHt').placeholder = metric ? '173' : '68'; $('pWt').placeholder = metric ? '80' : '176';
+  $('pVeg').checked = pDraft.veg;
+  syncPlanSeg(); openM('mPlanSet');
+}
+function syncPlanSeg() {
+  [['pGoal', 'goal'], ['pSex', 'sex'], ['pAct', 'act'], ['pDays', 'days'], ['pMin', 'min'], ['pCuis', 'cuis']].forEach(([id, k]) => $$('#' + id + ' button').forEach(b => { b.classList.toggle('on', String(pDraft[k]) === b.dataset.v); b.onclick = () => { pDraft[k] = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; syncPlanSeg(); }; }));
+}
+$('pMake').onclick = () => {
+  const metric = S.units === 'km', age = +$('pAge').value, ht = +$('pHt').value, wt = +$('pWt').value;
+  if (!(age >= 13 && age <= 100)) { toast('Enter your age'); $('pAge').focus(); return; }
+  if (age < 18) { toast('Plans are for adults. Ask a parent or coach for a plan that fits you.'); return; }
+  const cm = metric ? ht : ht * 2.54, kg = metric ? wt : wt / 2.2046;
+  if (!(cm >= 120 && cm <= 230)) { toast('Check your height'); $('pHt').focus(); return; }
+  if (!(kg >= 35 && kg <= 300)) { toast('Check your weight'); $('pWt').focus(); return; }
+  const prev = S.plan;
+  S.plan = {...pDraft, veg: $('pVeg').checked, age, cm, kg, start: Date.now(), adj: prev && prev.adj || 0, log: prev && prev.log || [{t: Date.now(), kg}], done: prev && prev.done || {}};
+  save(); $('mPlanSet').classList.remove('on'); toast('Your plan is ready'); buzz('HEAVY'); renderHome(); openPlan();
+};
+function planNums(p = S.plan) {
+  const bmr = 10 * p.kg + 6.25 * p.cm - 5 * p.age + (p.sex === 'm' ? 5 : -161), tdee = bmr * p.act;
+  const cut = p.goal === 'belly' || p.goal === 'lose' ? 450 : p.goal === 'keep' ? 0 : 150;
+  const floor = Math.max(p.sex === 'm' ? 1500 : 1200, Math.round(bmr * 0.95));
+  const raw = Math.round((tdee - cut + (p.adj || 0)) / 10) * 10, kcal = Math.max(floor, raw);
+  const protein = Math.min(180, Math.round(p.kg * (cut ? 1.6 : 1.2))), water = Math.round(p.kg * 35 / 250) * 250;
+  const perWeek = Math.max(0, (tdee - kcal) * 7 / 7700);
+  return {bmr: Math.round(bmr), tdee: Math.round(tdee), kcal, protein, water, floored: raw < floor, perWeek};
+}
+const DAY_SETS = {3: [0, 2, 5], 4: [0, 1, 3, 5], 5: [0, 1, 3, 4, 6], 6: [0, 1, 2, 3, 4, 5]};
+function weekPlan(p = S.plan) {
+  const act = new Set(DAY_SETS[p.days] || DAY_SETS[4]), out = []; let k = 0;
+  const walkName = p.goal === 'stamina' ? 'Run-walk intervals' : p.goal === 'keep' ? 'Easy walk' : 'Brisk walk';
+  const idx = [...act];
+  for (let d = 0; d < 7; d++) {
+    if (!act.has(d)) { out.push({type: 'rest', title: 'Rest day', sub: 'Easy stretch, or a short relaxed walk', min: 10}); continue; }
+    const last = d === idx[idx.length - 1];
+    let type = k % 2 === 0 ? 'walk' : (p.goal === 'belly' ? 'core' : 'strength');
+    if (p.days <= 3 && k === 1) type = 'strength';
+    if (last) type = 'walk';
+    const min = last ? Math.round(p.min * 1.5) : p.min;
+    out.push(type === 'walk' ? {type, title: last ? 'Long ' + walkName.toLowerCase() : walkName, sub: `${min} min as a Street Kings session${p.goal === 'stamina' ? ' · 2 min jog, 2 min walk' : ''}`, min}
+      : {type, title: type === 'core' ? 'Core + strength' : 'Full-body strength', sub: `${Math.round(p.min * .7)} min at home, no equipment, then a 10 min walk`, min: Math.round(p.min * .7)});
+    k++;
+  }
+  return out;
+}
+const dow = () => (new Date().getDay() + 6) % 7; // Mon=0
+function todayPlan() {
+  const p = S.plan; if (!p) return null;
+  const day = weekPlan()[dow()], a = wxAdvice(WX);
+  if (day.type === 'walk' && a && a.bad) return {...day, type: 'indoor', title: 'Indoor cardio (weather swap)', sub: `${day.min} min at home instead of the walk: ${a.title.toLowerCase()}`, swapped: true};
+  return day;
+}
+function mealsFor(dayIndex, p = S.plan) {
+  const N = planNums(p), set = COMBOS[p.cuis] || COMBOS.Any, ok = c => !p.veg || c.every(([n]) => !NONVEG.test(n));
+  const B = set.B.filter(ok), M = set.M.filter(ok), Sn = set.S.filter(ok);
+  let best = null;
+  for (let t = 0; t < 40; t++) {
+    const r = i => Math.floor(hash(dayIndex, t, i + 61) * 1e6);
+    const pick = [B[r(1) % B.length], M[r(2) % M.length], M[(r(3) + 1) % M.length], Sn[r(4) % Sn.length]];
+    if (pick[1] === pick[2]) continue;
+    const tot = pick.reduce((a, c) => a + comboK(c), 0), gap = Math.abs(tot - (N.kcal - 100));
+    if (!best || gap < best.gap) best = {pick, tot, gap};
+  }
+  const meals = [['Breakfast', best.pick[0]], ['Lunch', best.pick[1]], ['Dinner', best.pick[2]], ['Snack', best.pick[3]]];
+  let tot = best.tot;
+  if (tot < N.kcal - 250) { const extra = Sn.filter(c => c !== best.pick[3]).sort((a, b) => Math.abs(comboK(a) - (N.kcal - 100 - tot)) - Math.abs(comboK(b) - (N.kcal - 100 - tot)))[0]; if (extra) { meals.push(['Snack 2', extra]); tot += comboK(extra); } }
+  return {meals, tot, target: N.kcal};
+}
+const weekId = () => weekKey();
+function dayDone(d = dow()) { return !!(S.plan && S.plan.done[weekId()] && S.plan.done[weekId()][d]); }
+function markDone(d = dow(), how = '') {
+  if (!S.plan || dayDone(d)) return;
+  (S.plan.done[weekId()] ||= {})[d] = how || 'done';
+  S.tokens += 100; addPts(100); save(); toast('Plan done for today! +100 tokens'); buzz('HEAVY');
+  renderHome();
+}
+function planCardHTML() {
+  if (!S.plan) return `<div class="plantoday"><span class="pi" style="background:#fff3ec;color:#f2692a">${ic('flame')}</span><div class="grow"><b>Get your personal plan</b><small>Tell us your goal (like losing belly fat) and get a week of walks, workouts and meals.</small></div><button class="btn small" id="planGo">Start</button></div>`;
+  const t = todayPlan(), N = planNums(), done = dayDone(), eaten = sum(today().food.map(f => f.k || 0));
+  const icn = {walk: ['walk', '#22b573'], strength: ['bolt', '#f2692a'], core: ['flame', '#e5484d'], indoor: ['heart', '#7c5cff'], rest: ['moon', '#8d8d93']}[t.type];
+  const thisWeek = Object.keys(S.plan.done[weekId()] || {}).length, planned = weekPlan().filter(d => d.type !== 'rest').length;
+  return `<h3>Today's plan <a id="planAll">Week</a></h3><div class="plantoday"><span class="pi" style="background:${icn[1]}1f;color:${icn[1]}">${ic(icn[0])}</span><div class="grow"><b>${done ? '✓ ' : ''}${esc(t.title)}</b><small>${esc(t.sub)}</small></div>${done ? '' : t.type === 'walk' ? '<button class="btn small" id="planDo">Start walk</button>' : `<button class="btn small" id="planDo">${t.type === 'rest' ? 'Stretch' : 'Start'}</button>`}</div>
+    <div class="bar" style="margin-top:10px"><i style="width:${Math.min(100, eaten / N.kcal * 100)}%;background:${eaten > N.kcal ? '#e5484d' : '#22b573'}"></i></div><small class="note">${num(eaten)} / ${num(N.kcal)} kcal today · ${thisWeek}/${planned} workouts this week</small>${checkinDue() ? '<button class="btn ghost wide" id="planCheck" style="margin-top:8px">Weekly check-in: log your weight</button>' : ''}`;
+}
+function renderPlanCard() {
+  $('planCard').innerHTML = planCardHTML();
+  if ($('planGo')) $('planGo').onclick = openPlanSetup;
+  if ($('planAll')) $('planAll').onclick = openPlan;
+  if ($('planDo')) $('planDo').onclick = () => { const t = todayPlan(); if (t.type === 'walk') startSession(); else openWorkout(t); };
+  if ($('planCheck')) $('planCheck').onclick = checkin;
+}
+function openWorkout(t) {
+  const lvl = S.plan.act <= 1.375 ? 2 : 3, mult = S.plan.act <= 1.2 ? .8 : S.plan.act >= 1.725 ? 1.3 : 1;
+  const list = WORKOUTS[t.type] || WORKOUTS.strength;
+  $('wkTitle').firstChild.textContent = t.title + ' ';
+  $('wkBody').innerHTML = `<p class="note" style="margin-top:0">${t.type === 'rest' ? 'Slow and easy. Breathe.' : `${lvl} rounds. Rest 30 to 60 seconds between moves. Stop if anything hurts.`}${S.plan.goal === 'belly' && t.type !== 'rest' ? ' You can\u2019t burn fat from one spot; this plus walking and your calorie target trims it everywhere, belly included.' : ''}</p>
+    ${list.map(m => { const [n, u, v] = MOVES[m]; const val = Math.round(v * mult / (u === 'sec' ? 5 : 1)) * (u === 'sec' ? 5 : 1); return `<label class="move"><input type="checkbox"><span class="grow"><b>${esc(n)}</b><small>${t.type === 'rest' ? '' : lvl + ' × '}${val} ${u === 'sec' ? 'seconds' : 'reps'}</small></span></label>`; }).join('')}
+    <button class="btn wide" id="wkDone" style="margin-top:12px">I did it</button>`;
+  $('wkDone').onclick = () => { $('mWork').classList.remove('on'); markDone(dow(), t.type); };
+  openM('mWork');
+}
+function openPlan() {
+  const p = S.plan; if (!p) { openPlanSetup(); return; }
+  const N = planNums(), wk = weekPlan(), m = mealsFor(dayNum()), today0 = dow(), names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const goalTxt = {belly: 'Lose belly fat', lose: 'Lose weight', fit: 'Get fitter', stamina: 'More stamina', keep: 'Stay healthy'}[p.goal];
+  const icn = {walk: ['walk', '#22b573'], strength: ['bolt', '#f2692a'], core: ['flame', '#e5484d'], rest: ['moon', '#8d8d93']};
+  const start = weekStart();
+  $('planBody').innerHTML = `<p class="note" style="margin-top:0"><b>${goalTxt}</b> · ${p.days} days a week · ${p.min} min${N.perWeek > 0.05 ? ` · about ${S.units === 'mi' ? (N.perWeek * 2.2046).toFixed(1) + ' lb' : N.perWeek.toFixed(1) + ' kg'} a week` : ''}</p>
+    <div class="macros"><div><b>${num(N.kcal)}</b><small>kcal a day</small></div><div><b>${N.protein} g</b><small>protein</small></div><div><b>${(N.water / 1000).toFixed(1)} L</b><small>water</small></div></div>
+    ${N.floored ? '<p class="note" style="color:#e5484d">We kept your calories at a safe minimum. Going lower can backfire, so add more walking instead.</p>' : ''}
+    ${S.goals.water !== N.water ? `<button class="btn ghost wide" id="pWater">Set ${(N.water / 1000).toFixed(1)} L as my water goal</button>` : ''}
+    <h3 style="margin:14px 0 4px">Workouts</h3>
+    ${wk.map((d, i) => { const dt = new Date(start); dt.setDate(dt.getDate() + i); const c = icn[d.type]; const done = dayDone(i);
+      return `<div class="pday${i === today0 ? ' today' : ''}"><span class="dn">${names[i]}<b>${dt.getDate()}</b></span><span class="pi" style="background:${c[1]}1f;color:${c[1]}">${ic(c[0])}</span><span class="grow"><b>${esc(d.title)}</b><small>${esc(d.sub)}</small></span>${done ? '<span class="ok">✓</span>' : ''}</div>`; }).join('')}
+    <h3 style="margin:14px 0 4px">Today's meals <small class="note">about ${num(m.tot)} kcal</small></h3>
+    ${m.meals.map(([n, c]) => `<div class="meal"><span>${esc(comboTxt(c))}<small>${n}</small></span><b>${num(comboK(c))}</b></div>`).join('')}
+    <button class="btn ghost wide" id="pLogMeals" style="margin-top:8px">Log a meal from this plan</button>
+    <button class="btn ghost wide" id="pEdit" style="margin-top:8px">Change my plan</button>
+    <p class="fine">Calories use the Mifflin-St Jeor formula and your activity level. This is general fitness guidance, not medical advice. Losing about 0.5 to 1% of your weight a week is a healthy pace.</p>`;
+  if ($('pWater')) $('pWater').onclick = () => { S.goals.water = N.water; save(); toast('Water goal updated'); openPlan(); };
+  $('pEdit').onclick = () => { $('mPlan').classList.remove('on'); openPlanSetup(); };
+  $('pLogMeals').onclick = () => {
+    const next = m.meals.find(([n]) => !today().food.some(f => f.m === n)) || m.meals[0];
+    next[1].forEach(([n, q]) => addFood((q !== 1 ? (q === .5 ? '½ ' : q === .75 ? '¾ ' : q + '× ') : '') + n, Math.round(foodK(n) * q), next[0]));
+    toast(next[0] + ' logged from your plan'); openPlan();
+  };
+  openM('mPlan');
+}
+function checkinDue() { const p = S.plan; if (!p) return false; const last = p.log[p.log.length - 1]; return Date.now() - last.t > 6 * DAY; }
+function checkin() {
+  const metric = S.units === 'km', v = prompt(`Your weight today (${metric ? 'kg' : 'lb'})`);
+  if (!v) return; const kg = metric ? +v : +v / 2.2046;
+  if (!(kg >= 35 && kg <= 300)) { toast('That doesn\u2019t look right'); return; }
+  const p = S.plan, prev = p.log[p.log.length - 1].kg; p.log.push({t: Date.now(), kg}); p.kg = kg;
+  const ch = (kg - prev) / prev;
+  let msg;
+  if ((p.goal === 'belly' || p.goal === 'lose') && ch > -0.002 && p.log.length >= 3 && (p.log[p.log.length - 3].kg - kg) / prev < 0.004) { p.adj = (p.adj || 0) - 100; msg = 'No change for two weeks, so your daily target drops by 100 kcal. Keep the walks going.'; }
+  else if (ch < -0.012) { p.adj = (p.adj || 0) + 150; msg = 'You\u2019re losing fast. We added 150 kcal a day so you keep your muscle.'; }
+  else msg = ch < 0 ? 'Nice, right on track. Same plan this week.' : 'Weight goes up and down day to day. Stick with it this week.';
+  S.tokens += 50; save(); toast('+50 tokens for checking in'); setTimeout(() => alert(msg), 300); renderHome();
+}
 
 async function boot() {
   let st = null;

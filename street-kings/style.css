@@ -424,3 +424,33 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .pro-crown{margin-left:3px}
 .gpswarn{color:#e5484d !important}
 .fpick:has(.photores){background:none;border:0;padding:0}
+
+/* v8 plan + weather */
+.seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 0 30%}
+.wxchip{border:0;font:700 14px/1 inherit;font-family:inherit;gap:4px;color:#1b1b1f}
+.wxcard{display:flex;align-items:center;gap:12px;border-radius:18px;padding:12px 14px;margin-bottom:12px;background:#eef7ff;border:1.5px solid #bfe0ff}
+.wxcard.hot{background:#fff3e6;border-color:#ffc58f}.wxcard.cold{background:#eef2ff;border-color:#c3ccff}.wxcard.rain,.wxcard.storm{background:#eef1f5;border-color:#c6cfdb}.wxcard.danger{background:#fff0f0;border-color:#f5b5b7}
+.wxcard .wt{font:900 30px/1 inherit;font-family:inherit;min-width:64px;text-align:center}
+.wxcard .wt small{display:block;font-size:22px;margin-bottom:2px}
+.wxcard b{display:block}.wxcard small{color:#555}
+.pday{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #f0efec}
+.pday:first-child{border-top:0}
+.pday .dn{width:42px;text-align:center;font-weight:800;font-size:12px;color:var(--mut)}
+.pday .dn b{display:block;font-size:18px;color:#1b1b1f}
+.pday.today .dn b{color:#f2692a}
+.pday .pi{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none}
+.pday .pi .i{width:18px;height:18px}
+.pday .grow b{display:block;font-size:14px}.pday .grow small{color:var(--mut)}
+.pday .ok{color:#22b573;font-weight:900}
+.macros{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+.macros div{background:var(--card2);border-radius:14px;padding:10px;text-align:center}
+.macros b{display:block;font-size:18px}.macros small{color:var(--mut);font-size:11px}
+.meal{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid #f0efec;font-size:14px}
+.meal span small{display:block;color:var(--mut);font-size:11px}
+.move{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #f0efec}
+.move input{width:22px;height:22px;accent-color:#22b573}
+.move .grow b{display:block}.move .grow small{color:var(--mut)}
+.plantoday{display:flex;gap:12px;align-items:center}
+.plantoday .pi{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;flex:none}
+.plantoday .pi .i{width:22px;height:22px}
+.plantoday b{display:block}.plantoday small{color:var(--mut)}
